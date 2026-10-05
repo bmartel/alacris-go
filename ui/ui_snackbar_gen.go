@@ -87,7 +87,8 @@ type SnackbarProps struct {
 // <ui-snackbar open=${open} message="Draft saved" action="Undo"
 // Imperative (fire and forget; FIFO — one visible at a time):
 //
-// const { close, closed } = showSnackbar('Message archived', { action: 'Undo' });
+// const { close, closed } = showSnackbar('Message archived', { action: 'Undo', onAction: undo });
+// const { reason } = await closed  // 'action' | 'timeout' | 'close' | 'method'
 //
 // The component requests closing by emitting `close` with a reason — the
 // PARENT flips `open`. `closed` fires after the exit animation finishes.

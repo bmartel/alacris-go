@@ -103,7 +103,8 @@ type SideSheetProps struct {
 // Distinct from <ui-drawer> (navigation) and <ui-sheet> (bottom). Modal
 // (default): a scrim plus a panel that slides in from the end edge. Focus is
 // trapped and page scroll locked while open. The PARENT owns `open`. Standard:
-// an in-flow panel that animates its inline size — no scrim, no trap.
+// an in-flow panel that animates its inline size — no scrim, no trap — with
+// the same headline, close button and actions area as the modal sheet.
 func SideSheet(p SideSheetProps) *alacris.Element {
 	e := alacris.E(SideSheetTag)
 	if p.Open {

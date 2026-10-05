@@ -158,6 +158,8 @@ type TextFieldProps struct {
 // TextField renders <ui-text-field>.
 //
 // <ui-text-field> — Material text field, filled and outlined, floating label.
+// `el.focus()` focuses the inner input (or textarea), so callers needn't reach
+// into the shadow root.
 func TextField(p TextFieldProps) *alacris.Element {
 	e := alacris.E(TextFieldTag)
 	if p.Variant != "" && p.Variant != "filled" {
