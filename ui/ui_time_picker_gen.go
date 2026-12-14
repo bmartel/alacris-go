@@ -102,6 +102,13 @@ type TimePickerProps struct {
 	// The component defaults it to ''.
 	Locale string
 
+	// Strings is localized text (see above).
+	//
+	// The component defaults it to null.
+	//
+	// Crosses as JSON in the strings attribute.
+	Strings map[string]any
+
 	// The component defaults it to false.
 	Disabled bool
 
@@ -126,6 +133,25 @@ type TimePickerProps struct {
 // The keyboard icon in the panel toggles between the analog dial and the
 // digital hour/minute grids (MD3 input-method toggle). Hour and minute
 // faces crossfade; the clock hand rotates with the motion tokens.
+//
+// The panel is a `popover` in the top layer, anchored to the field (flips
+// above it when there is no room below), so no ancestor's overflow,
+// transform or stacking context clips or covers it.
+//
+// Typing understands 24-hour and 12-hour forms in the locale ("21:30",
+// "9:30 pm", "9.30", "21h30", "930", "9 pm", the locale's AM/PM words);
+// `parseTypedTime` is exported.
+//
+// Without a `label`, the field's accessible name is the host's `aria-label`
+// (moved onto the input), else the placeholder, else `strings.time`.
+//
+// Methods: `showPicker()` opens the panel (focus stays where it is);
+// `focus(options)` focuses the text field.
+//
+// `strings` overrides the built-in English text, any subset of:
+// { chooseTime, openTimePicker, closeTimePicker, hours, minutes,
+// hourValue ('{hour} hours'), minuteValue ('{minute} minutes'), am, pm,
+// switchToInput, switchToClock, time }
 func TimePicker(p TimePickerProps) *alacris.Element {
 	e := alacris.E(TimePickerTag)
 	if p.Label != "" {
@@ -148,6 +174,9 @@ func TimePicker(p TimePickerProps) *alacris.Element {
 	}
 	if p.Locale != "" {
 		e.Prop("locale", p.Locale)
+	}
+	if len(p.Strings) > 0 {
+		e.Prop("strings", p.Strings)
 	}
 	if p.Disabled {
 		e.Prop("disabled", p.Disabled)
@@ -203,6 +232,9 @@ func (h TimePickerHandle) SetMinuteStep(v float64) { h.handle.Set("minuteStep", 
 
 // SetLocale writes the locale prop.
 func (h TimePickerHandle) SetLocale(v string) { h.handle.Set("locale", v) }
+
+// SetStrings writes the strings prop.
+func (h TimePickerHandle) SetStrings(v map[string]any) { h.handle.Set("strings", v) }
 
 // SetDisabled writes the disabled prop.
 func (h TimePickerHandle) SetDisabled(v bool) { h.handle.Set("disabled", v) }

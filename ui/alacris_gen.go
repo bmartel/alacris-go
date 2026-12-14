@@ -1,4 +1,4 @@
-// Package ui is the typed Go surface of Alacris UI — sixty-nine Material
+// Package ui is the typed Go surface of Alacris UI — Material
 // Design 3 components, a three-tier token system, and a theme engine.
 //
 // Enable it on a page with alacris.Config{UI: true}. That loads every component
@@ -38,8 +38,10 @@ var Tags = []string{
 	"ui-card",
 	"ui-carousel",
 	"ui-carousel-item",
+	"ui-chat-composer",
 	"ui-checkbox",
 	"ui-chip",
+	"ui-chip-field",
 	"ui-chip-set",
 	"ui-container",
 	"ui-date-picker",

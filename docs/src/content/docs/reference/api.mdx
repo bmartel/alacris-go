@@ -60,7 +60,7 @@ import alacris "github.com/bmartel/alacris-go"
 | `RuntimeHandler() http.Handler` | Serves the vendored runtime, by file name, at any mount point. |
 | `Assets() fs.FS` | The vendored files, for your own asset pipeline. |
 | `SetCacheHeaders(http.Header, *http.Request, etag string)` | The caching policy: immutable when the URL is versioned, revalidated otherwise. |
-| `RuntimeVersion` | The alacris version vendored in this module. |
+| `RuntimeVersion` | The `@alacris/core` version vendored in this module. |
 | `UIVersion` | The `@alacris/ui` version vendored in `assets/ui/`. |
 | `TrustedTypesPolicy` | `"alacris"`. Allow it under a trusted-types CSP. |
 | `DefaultBase` | `"/_alacris/"`. |

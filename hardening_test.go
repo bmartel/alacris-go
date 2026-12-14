@@ -3,10 +3,13 @@ package alacris
 import (
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -71,6 +74,9 @@ func TestAcceptsGzip(t *testing.T) {
 		{"br;q=1.0, gzip;q=0.8", true},
 		{"*", true},
 		{"gzip;q=0", false},
+		{"*;q=1, gzip;q=0.000", false},
+		{"*;q=0, GZip ; Q=0.5", true},
+		{"gzip;q=invalid", false},
 		{"identity", false},
 		{"", false},
 	}
@@ -81,6 +87,38 @@ func TestAcceptsGzip(t *testing.T) {
 		}
 		if got := AcceptsGzip(r); got != c.want {
 			t.Errorf("AcceptsGzip(%q) = %v, want %v", c.header, got, c.want)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Add("Accept-Encoding", "*")
+	r.Header.Add("Accept-Encoding", "gzip;q=0")
+	if AcceptsGzip(r) {
+		t.Error("a wildcard overrode an explicit refusal on a second line")
+	}
+}
+
+func TestRuntimeAssetVariants(t *testing.T) {
+	h := RuntimeHandler()
+	for name, hash := range vendoredHashes {
+		r := httptest.NewRequest(http.MethodGet, "/static/"+name, nil)
+		r.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Vary", "Origin")
+		h.ServeHTTP(rec, r)
+		if !slices.Contains(rec.Header().Values("Vary"), "Origin") {
+			t.Errorf("%s: lost middleware Vary header", name)
+		}
+		var body io.Reader = rec.Body
+		if rec.Header().Get("Content-Encoding") == "gzip" {
+			gz, err := gzip.NewReader(body)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			body = gz
+		}
+		got, err := io.ReadAll(body)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(got)) != hash {
+			t.Errorf("%s: response differs from vendored bytes (read error: %v)", name, err)
 		}
 	}
 }

@@ -87,6 +87,17 @@ type TabsProps struct {
 // <ui-tab-panel>, and wires aria-controls/aria-labelledby ids between them.
 // Activation is AUTOMATIC per the ARIA APG: arrow keys move focus AND select
 // (one Tab stop for the whole bar via roving tabindex).
+//
+// More tabs than fit: the bar scrolls horizontally (no scrollbar) instead of
+// widening the page, and selecting a tab scrolls it fully into view. The
+// indicator is positioned in the bar's scroll coordinates, so it stays under
+// its tab while the bar scrolls, and it is re-measured whenever the bar or
+// the selected tab changes size (late fonts, a count appearing in a label).
+//
+// `change` here means "the selected tab changed". Controls inside a panel
+// (a <ui-switch>, a <ui-select>) emit their own bubbling `change`, and those
+// pass through this element like any DOM event. A handler on <ui-tabs> that
+// must only see tab changes checks `e.target === e.currentTarget`.
 func Tabs(p TabsProps) *alacris.Element {
 	e := alacris.E(TabsTag)
 	if p.Value != "" {

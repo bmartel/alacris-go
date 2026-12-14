@@ -214,6 +214,29 @@ func TestPendingStyles(t *testing.T) {
 }
 
 func TestScripts(t *testing.T) {
+	t.Run("core aliases and relative imports share a runtime", func(t *testing.T) {
+		for _, cfg := range []Config{
+			{}, {Dev: true}, {Version: "abc", UI: true},
+			{Base: "/static", Dev: true, Version: "1"},
+			{UI: true, Imports: map[string]string{"alacris": "/custom.js"}},
+			{Imports: map[string]string{"@alacris/core": "/custom.js"}},
+		} {
+			m := cfg.ImportMap()
+			for _, suffix := range []string{"", "/store", "/context", "/signal"} {
+				if m["alacris"+suffix] == "" || m["alacris"+suffix] != m["@alacris/core"+suffix] {
+					t.Errorf("mismatched aliases for %q in %v", suffix, m)
+				}
+			}
+			plain := cfg.base() + AssetCore
+			if m["alacris"] != plain && m[plain] != m["alacris"] {
+				t.Errorf("relative import %q resolves to a different runtime in %v", plain, m)
+			}
+			if cfg.Imports != nil && m["alacris"] != "/custom.js" {
+				t.Errorf("lost override in %v", m)
+			}
+		}
+	})
+
 	t.Run("import map matches the npm specifiers", func(t *testing.T) {
 		got := render(t, Scripts(Config{Modules: []string{"/app.js"}}))
 		for _, want := range []string{

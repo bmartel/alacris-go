@@ -69,7 +69,10 @@ import "github.com/bmartel/alacris-go/ui"
 the page. Omit `Modules` if the page only uses the design system.
 
 `Scripts` MUST be in `<head>` before any other module script. An import map has
-to precede the first import it applies to.
+to precede the first import it applies to. Use `@alacris/core` or `alacris`
+with or without `Config.UI`. They share a URL, as do their matching `/store`,
+`/context` and `/signal` aliases. If you override a URL in `Config.Imports`,
+set one alias and let the other follow it.
 
 The alacris runtime and Alacris UI are vendored in the Go module. **Do not add
 npm, a bundler, or a CDN link for them.**
@@ -80,10 +83,10 @@ Under a CSP, set `Config.Nonce`, or put the nonce on the context with
 
 ## Alacris UI
 
-Sixty-eight Material Design 3 components ship with the module. Prefer them to
-hand-rolled buttons, fields, dialogs, and lists. Compose what is missing
-(dismissible chips next to autocomplete, a search field as filter chrome)
-rather than wrapping a tag the catalog already has.
+Material Design 3 components ship with the module. Prefer them to
+hand-rolled buttons, fields, dialogs, and lists. Use `ui.ChipField` with
+`Multiple: true` for multi-select and `ui.ChatComposer` for a message
+editor. See `ui.Tags` for the full catalog.
 
 ```templ
 @ui.Button(ui.ButtonProps{Variant: "tonal"}) { Save }

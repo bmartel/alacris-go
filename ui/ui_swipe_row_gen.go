@@ -16,9 +16,9 @@ const SwipeRowTag = "ui-swipe-row"
 const (
 	// primary row content (e.g. <ui-list-item>, <ui-card>)
 	SwipeRowSlotDefault = ""
-	// actions revealed when swiping right
+	// actions at the inline start, revealed when swiping toward the end (right in LTR, left in RTL)
 	SwipeRowSlotStart = "start"
-	// actions revealed when swiping left
+	// actions at the inline end, revealed when swiping toward the start (left in LTR, right in RTL)
 	SwipeRowSlotEnd = "end"
 )
 

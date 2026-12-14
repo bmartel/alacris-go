@@ -56,10 +56,15 @@ type FabProps struct {
 	// The component defaults it to ''.
 	Icon string
 
-	// Label is extended-FAB text; always used as aria-label (falls back to the icon name when empty).
+	// Label is extended-FAB text; always used as aria-label.
 	//
 	// The component defaults it to ''.
 	Label string
+
+	// AccessibleLabel is the name of an icon-only FAB (attribute `accessible-label`); with neither, the icon name.
+	//
+	// The component defaults it to ''.
+	AccessibleLabel string
 
 	// Variant is primary | secondary | tertiary | surface.
 	//
@@ -80,7 +85,8 @@ type FabProps struct {
 // <ui-fab> — the Material floating action button, regular and extended.
 //
 // A non-empty `label` renders the extended FAB (icon + text) and is always the
-// accessible name, extended or not.
+// accessible name. An icon-only FAB is named by `accessible-label` (read by
+// screen readers, never shown).
 func Fab(p FabProps) *alacris.Element {
 	e := alacris.E(FabTag)
 	if p.Icon != "" {
@@ -88,6 +94,9 @@ func Fab(p FabProps) *alacris.Element {
 	}
 	if p.Label != "" {
 		e.Prop("label", p.Label)
+	}
+	if p.AccessibleLabel != "" {
+		e.Prop("accessibleLabel", p.AccessibleLabel)
 	}
 	if p.Variant != "" && p.Variant != "primary" {
 		e.Prop("variant", p.Variant)
@@ -125,6 +134,9 @@ func (h FabHandle) SetIcon(v string) { h.handle.Set("icon", v) }
 
 // SetLabel writes the label prop.
 func (h FabHandle) SetLabel(v string) { h.handle.Set("label", v) }
+
+// SetAccessibleLabel writes the accessibleLabel prop.
+func (h FabHandle) SetAccessibleLabel(v string) { h.handle.Set("accessibleLabel", v) }
 
 // SetVariant writes the variant prop.
 func (h FabHandle) SetVariant(v string) { h.handle.Set("variant", v) }

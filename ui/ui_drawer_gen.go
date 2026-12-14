@@ -14,8 +14,10 @@ const DrawerTag = "ui-drawer"
 //
 //	<h3 slot={ DrawerSlotDefault }>
 const (
-	// drawer content
+	// drawer content; scrolls when taller than the screen
 	DrawerSlotDefault = ""
+	// pinned below the scrolling content (account, settings…)
+	DrawerSlotFooter = "footer"
 )
 
 // Events emitted by <ui-drawer>. Forward one to a server action with On:

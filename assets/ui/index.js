@@ -29,6 +29,7 @@ export { createSwipeTracker, calculateVelocity, rubberBand } from './motion/gest
 // Utilities
 export { position, autoUpdate } from './util/position.js';
 export { focusTrap, focusables, scrollLock } from './util/focus.js';
+export { trackViewport, viewportInsets, visibleBounds, fitToViewport } from './util/viewport.js';
 export { rovingTabindex } from './util/keys.js';
 export { formBind } from './util/form.js';
 export { registerIcons, iconPath, iconNames } from './util/icons.js';
@@ -65,9 +66,11 @@ import './components/ui-option.js';
 import './components/ui-autocomplete.js';
 import './components/ui-chip.js';
 import './components/ui-chip-set.js';
+import './components/ui-chip-field.js';
 import './components/ui-date-picker.js';
 import './components/ui-time-picker.js';
 import './components/ui-search.js';
+import './components/ui-chat-composer.js';
 
 // Data display
 import './components/ui-avatar.js';

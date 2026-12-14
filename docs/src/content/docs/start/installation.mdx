@@ -61,7 +61,12 @@ import GoExample from '../../../components/GoExample.astro';
    <Aside type="caution" title="Order matters">
      `Scripts` belongs in `<head>`, before any other module script. An import
      map has to precede the first module import it applies to, or the bare
-     specifier `alacris` will not resolve.
+     specifier `alacris` will not resolve. You can also import `@alacris/core`.
+     Both names work with UI enabled or disabled and have matching `/store`,
+     `/context` and `/signal` aliases. An override in `Config.Imports` applies
+     to both names unless you supply both explicitly. The map also directs
+     relative core imports in store and context to the same dev or versioned
+     runtime your app uses.
    </Aside>
 
 4. **Write a component and render it.**
@@ -159,6 +164,6 @@ alacris.Config{Dev: !isProduction}
 
 - [Your first component](/alacris-go/start/first-component/): write one and
   generate its wrapper.
-- [Alacris UI](/alacris-go/guides/alacris-ui/): sixty-eight Material Design 3
+- [Alacris UI](/alacris-go/guides/alacris-ui/): Material Design 3
   components, vendored and typed.
 - [Rendering elements](/alacris-go/guides/rendering/): the `Element` API.

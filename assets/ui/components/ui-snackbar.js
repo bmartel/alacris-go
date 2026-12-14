@@ -8,7 +8,8 @@
 //
 // Imperative (fire and forget; FIFO — one visible at a time):
 //
-//   const { close, closed } = showSnackbar('Message archived', { action: 'Undo' });
+//   const { close, closed } = showSnackbar('Message archived', { action: 'Undo', onAction: undo });
+//   const { reason } = await closed  // 'action' | 'timeout' | 'close' | 'method'
 //
 // The component requests closing by emitting `close` with a reason — the
 // PARENT flips `open`. `closed` fires after the exit animation finishes.
@@ -25,12 +26,13 @@
 // @part  surface, message, action, close
 // @vars  see `t` below (`themeVars.names`)
 
-import { define, html, css, vars, effect } from '@alacris/core';
+import { define, html, css, vars, effect, onCleanup } from '@alacris/core';
 import { sys } from '../tokens/sys.js';
 import { base, focusRingOn } from './base.js';
 import { presence } from '../motion/presence.js';
 import { fx } from '../motion/animate.js';
 import { ripple } from '../motion/ripple.js';
+import { fitToViewport } from '../util/viewport.js';
 import './ui-icon.js';
 
 const t = vars('ui-snackbar', {
@@ -48,11 +50,13 @@ const styles = css`
   .region {
     position: fixed;
     inset-inline: 0;
-    inset-block-end: ${sys.space(4)};
+    /* Above the home indicator and the on-screen keyboard. */
+    inset-block-end: calc(${sys.space(4)} + var(--ui-vv-bottom, 0px) + env(safe-area-inset-bottom, 0px));
     z-index: ${sys.z.snackbar};
     display: flex;
     justify-content: center;
-    padding-inline: ${sys.space(4)};
+    padding-left: max(${sys.space(4)}, env(safe-area-inset-left, 0px));
+    padding-right: max(${sys.space(4)}, env(safe-area-inset-right, 0px));
     pointer-events: none;
   }
   .surface {
@@ -131,8 +135,15 @@ define('ui-snackbar', {
       return () => clearTimeout(id);
     });
 
+    let stopFit = null;
+    const regionRef = (el) => {
+      stopFit?.();
+      stopFit = fitToViewport(el);
+    };
+    onCleanup(() => stopFit?.());
+
     const view = () => html`
-      <div class="region">
+      <div class="region" ref=${regionRef}>
         <div part="surface" role="status" aria-live="polite"
              class=${() => `surface${action() || closeButton() ? ' trailing' : ''}`}>
           <span class="message" part="message">${message}</span>
@@ -162,7 +173,11 @@ define('ui-snackbar', {
       exitDuration: 'short4',
       target: '.surface',
       onEntered: () => host.emit('opened'),
-      onExited: () => host.emit('closed'),
+      onExited: () => {
+        stopFit?.();
+        stopFit = null;
+        host.emit('closed');
+      },
     })}`;
   },
 });
@@ -183,11 +198,15 @@ function serviceHost() {
   if (!serviceEl || !serviceEl.isConnected) {
     serviceEl = document.createElement('ui-snackbar');
     // The service is the "parent": it owns the open state.
-    serviceEl.addEventListener('close', () => { serviceEl.open = false; });
+    serviceEl.addEventListener('close', (e) => {
+      if (current && !current.reason) current.reason = e.detail?.reason ?? 'close';
+      serviceEl.open = false;
+    });
+    serviceEl.addEventListener('action', () => current?.onAction?.());
     serviceEl.addEventListener('closed', () => {
       const done = current;
       current = null;
-      done?.resolve();
+      done?.resolve({ reason: done.reason ?? 'close' });
       next();
     });
     document.body.append(serviceEl);
@@ -210,23 +229,25 @@ function next() {
  * showSnackbar(message, { action, duration, closeButton })
  *
  * Returns { close, closed }: `close()` dismisses this snackbar (or removes it
- * from the queue if it has not shown yet); `closed` resolves once it has fully
- * left the screen.
+ * from the queue if it has not shown yet); `closed` resolves with
+ * `{ reason }` ('action' | 'timeout' | 'close' | 'method') once it has fully
+ * left the screen. `onAction` runs when the action button is pressed.
  */
-export function showSnackbar(message, { action = '', duration = 4000, closeButton = false } = {}) {
+export function showSnackbar(message, { action = '', duration = 4000, closeButton = false, onAction } = {}) {
   let resolve;
   const closed = new Promise((r) => { resolve = r; });
-  const entry = { message, action, duration, closeButton, resolve };
+  const entry = { message, action, duration, closeButton, resolve, onAction, reason: null };
   queue.push(entry);
   next();
   return {
     closed,
     close() {
       if (current === entry) {
+        entry.reason ??= 'method';
         serviceEl.open = false; // exit animation → 'closed' → resolve + next
       } else {
         const i = queue.indexOf(entry);
-        if (i > -1) { queue.splice(i, 1); entry.resolve(); }
+        if (i > -1) { queue.splice(i, 1); entry.resolve({ reason: 'method' }); }
       }
     },
   };

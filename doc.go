@@ -53,7 +53,7 @@
 // "the server changed something" compiles to a single property write and a
 // single DOM node update, with no HTML on the wire and no morphing.
 //
-// Alacris UI ships in the ui subpackage: sixty-eight Material Design 3
+// Alacris UI ships in the ui subpackage: Material Design 3
 // components, enabled with Config.UI. A zero Config.Theme still applies the
 // Material default scheme.
 //

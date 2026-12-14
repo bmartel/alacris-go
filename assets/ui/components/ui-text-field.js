@@ -1,4 +1,6 @@
 // <ui-text-field> — Material text field, filled and outlined, floating label.
+// `el.focus()` focuses the inner input (or textarea), so callers needn't reach
+// into the shadow root.
 //
 // @prop  {string}  variant='filled' — filled | outlined
 // @prop  {string}  label=''
@@ -315,6 +317,7 @@ define('ui-text-field', {
     const focused = signal(false);
     const hasLeading = signal(false);
     let input;
+    host.focus = (opts) => input?.focus(opts);
 
     const floating = computed(() => focused() || value() !== '' || placeholder() !== '');
     const cls = computed(() =>
@@ -331,6 +334,11 @@ define('ui-text-field', {
     };
 
     const onInput = (e) => {
+      // The native `input` event is composed, so it would reach the host's
+      // listeners as well, as a second event with no `{ value }` detail. Only
+      // the event emitted below leaves the component. (This also runs for
+      // compositionend, which is left to propagate.)
+      if (e.type === 'input') e.stopPropagation();
       if (isComposing) return;
       value.set(e.target.value);
       host.emit('input', { value: value() });

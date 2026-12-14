@@ -26,5 +26,5 @@ func ExampleConfig_Scripts() {
 		Modules: []string{"/static/app.js"},
 	}
 	_ = cfg.Scripts().Render(context.Background(), os.Stdout)
-	// Output: <script type="importmap">{"imports":{"alacris":"/_alacris/alacris.js?v=1.0.0","alacris/context":"/_alacris/context.js?v=1.0.0","alacris/signal":"/_alacris/signal.js?v=1.0.0","alacris/store":"/_alacris/store.js?v=1.0.0"}}</script><script type="module" src="/static/app.js"></script>
+	// Output: <script type="importmap">{"imports":{"/_alacris/alacris.js":"/_alacris/alacris.js?v=1.0.0","@alacris/core":"/_alacris/alacris.js?v=1.0.0","@alacris/core/context":"/_alacris/context.js?v=1.0.0","@alacris/core/signal":"/_alacris/signal.js?v=1.0.0","@alacris/core/store":"/_alacris/store.js?v=1.0.0","alacris":"/_alacris/alacris.js?v=1.0.0","alacris/context":"/_alacris/context.js?v=1.0.0","alacris/signal":"/_alacris/signal.js?v=1.0.0","alacris/store":"/_alacris/store.js?v=1.0.0"}}</script><script type="module" src="/static/app.js"></script>
 }

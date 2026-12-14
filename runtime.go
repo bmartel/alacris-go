@@ -15,6 +15,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/a-h/templ"
 )
@@ -22,12 +23,12 @@ import (
 //go:embed assets
 var assetFS embed.FS
 
-// RuntimeVersion is the version of the alacris npm package vendored in
-// assets/. Regenerate with `go generate ./...` after bumping it.
-const RuntimeVersion = "0.11.5"
+// RuntimeVersion is the version of @alacris/core vendored in assets/.
+// Refresh both npm packages with go run ./internal/vendorjs -bump.
+const RuntimeVersion = "0.12.0"
 
 // UIVersion is the version of the @alacris/ui package vendored in assets/ui/.
-const UIVersion = "0.6.0"
+const UIVersion = "0.14.1"
 
 // TrustedTypesPolicy is the Trusted Types policy name alacris registers for
 // template parsing. Under a trusted-types CSP directive it has to be allowed.
@@ -66,7 +67,16 @@ func Assets() fs.FS {
 //
 //	mux.Handle("/_alacris/", alacris.RuntimeHandler())
 func RuntimeHandler() http.Handler {
+	return sharedRuntime()
+}
+
+// Every mount serves the same immutable bytes, including the gzip variants.
+var sharedRuntime = sync.OnceValue(buildRuntimeHandler)
+
+func buildRuntimeHandler() *runtimeHandler {
 	assets := map[string]*asset{}
+	// Reuse the compressor's scratch space across the whole component tree.
+	gz, _ := gzip.NewWriterLevel(io.Discard, gzip.BestCompression)
 
 	// Read and hash everything once, here. The set of files is fixed at
 	// compile time, so caching on demand bought nothing and cost something:
@@ -84,7 +94,7 @@ func RuntimeHandler() http.Handler {
 		if err != nil {
 			return err
 		}
-		assets[name] = newAsset(body)
+		assets[name] = newAsset(body, gz)
 		return nil
 	})
 	if err != nil {
@@ -97,13 +107,13 @@ func RuntimeHandler() http.Handler {
 // newAsset hashes and pre-compresses one served file. Compressing here, once,
 // costs a few milliseconds at startup and saves re-compressing (or shipping
 // identity-encoded script, 3-4x the bytes) on every request after it.
-func newAsset(body []byte) *asset {
+func newAsset(body []byte, gz *gzip.Writer) *asset {
 	sum := sha256.Sum256(body)
 	tag := hex.EncodeToString(sum[:16])
 	a := &asset{body: body, etag: `"` + tag + `"`}
 
 	var buf bytes.Buffer
-	gz, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	gz.Reset(&buf)
 	if _, err := gz.Write(body); err == nil && gz.Close() == nil && buf.Len() < len(body) {
 		a.gzBody = buf.Bytes()
 		// A distinct ETag per representation: RFC 9110 wants a strong
@@ -164,7 +174,7 @@ func (h *runtimeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	body, etag := a.body, a.etag
 	if a.gzBody != nil {
-		head.Set("Vary", "Accept-Encoding")
+		head.Add("Vary", "Accept-Encoding")
 		if AcceptsGzip(r) {
 			body, etag = a.gzBody, a.gzETag
 			head.Set("Content-Encoding", "gzip")
@@ -187,19 +197,28 @@ func (h *runtimeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // AcceptsGzip reports whether the request says gzip is an acceptable content
 // coding. A quality of zero is a refusal, not an acceptance.
 func AcceptsGzip(r *http.Request) bool {
-	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
-		coding, q, hasQ := strings.Cut(strings.TrimSpace(part), ";")
-		if coding != "gzip" && coding != "*" {
-			continue
-		}
-		if hasQ {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(q), "q="); ok && strings.TrimLeft(v, "0.") == "" {
-				return false
+	// A specific coding takes precedence over a wildcard in any field line.
+	wildcard := false
+	for _, line := range r.Header.Values("Accept-Encoding") {
+		for part := range strings.SplitSeq(line, ",") {
+			coding, weight, hasWeight := strings.Cut(strings.TrimSpace(part), ";")
+			coding = strings.TrimSpace(coding)
+			if coding != "*" && !strings.EqualFold(coding, "gzip") {
+				continue
 			}
+			allowed := true
+			if hasWeight {
+				key, value, _ := strings.Cut(weight, "=")
+				q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				allowed = strings.EqualFold(strings.TrimSpace(key), "q") && err == nil && q > 0 && q <= 1
+			}
+			if coding != "*" {
+				return allowed
+			}
+			wildcard = allowed
 		}
-		return true
 	}
-	return false
+	return wildcard
 }
 
 // MatchETag reports whether an If-None-Match header matches etag. Unlike a
@@ -209,7 +228,7 @@ func MatchETag(ifNoneMatch, etag string) bool {
 	if ifNoneMatch == "" || etag == "" {
 		return false
 	}
-	for _, part := range strings.Split(ifNoneMatch, ",") {
+	for part := range strings.SplitSeq(ifNoneMatch, ",") {
 		part = strings.TrimSpace(part)
 		if part == "*" {
 			return true
@@ -282,7 +301,8 @@ type Config struct {
 	Modules []string
 
 	// Imports adds or overrides import map entries, for pulling in component
-	// packages of your own by bare specifier.
+	// packages of your own by bare specifier. Overriding either alacris or
+	// @alacris/core sets both aliases unless both are supplied explicitly.
 	Imports map[string]string
 
 	// Live loads the live client and connects it. Page must be the id of a
@@ -360,16 +380,26 @@ func (c Config) ImportMap() map[string]string {
 	if c.Dev {
 		core = AssetCoreDev
 	}
-	imports := map[string]string{
-		"alacris":         c.asset(core),
-		"alacris/store":   c.asset(AssetStore),
-		"alacris/context": c.asset(AssetContext),
-		"alacris/signal":  c.asset(AssetSignal),
+	imports := make(map[string]string)
+	for suffix, file := range map[string]string{
+		"": core, "/store": AssetStore, "/context": AssetContext, "/signal": AssetSignal,
+	} {
+		legacy, scoped := "alacris"+suffix, "@alacris/core"+suffix
+		target, ok := c.Imports[scoped]
+		if !ok {
+			target, ok = c.Imports[legacy]
+		}
+		if !ok {
+			target = c.asset(file)
+		}
+		imports[legacy], imports[scoped] = target, target
+	}
+	// The store and context builds import ./alacris.js. In dev or versioned
+	// builds that URL would instantiate a second, independent signal graph.
+	if plain := c.base() + AssetCore; plain != imports["alacris"] {
+		imports[plain] = imports["alacris"]
 	}
 	if c.UI {
-		// The UI source imports @alacris/core; mapping it onto the same
-		// bytes as `alacris` is what keeps one reactive graph on the page.
-		imports["@alacris/core"] = imports["alacris"]
 		imports["@alacris/ui"] = c.asset(AssetUI)
 		imports["@alacris/ui/theme"] = c.asset(AssetUITheme)
 		imports["@alacris/ui/motion"] = c.asset("ui/motion/index.js")

@@ -48,7 +48,7 @@ go get github.com/bmartel/alacris-go
 ```
 
 The alacris runtime is vendored into the module and served from Go, so a Go
-project needs no npm. Alacris UI (sixty-eight Material Design 3 components) is
+project needs no npm. Alacris UI (Material Design 3 components) is
 vendored the same way. `Config.UI` turns it on; the typed wrappers live in
 [`github.com/bmartel/alacris-go/ui`](https://pkg.go.dev/github.com/bmartel/alacris-go/ui).
 
@@ -115,11 +115,10 @@ mux.Handle("/_alacris/", alacris.RuntimeHandler())
 </head>
 ```
 
-`Scripts` writes the import map (`alacris`, `alacris/store`, `alacris/context`,
-`alacris/signal`) and your module entry points. Set `Config.UI` to also load
-Alacris UI (`@alacris/core` points at the same bytes as `alacris`, so the page
-has one reactive graph). It belongs in `<head>`: an import map has to precede
-the first module import it applies to.
+`Scripts` writes the import map and your module entry points. Put it in
+`<head>` before the first module script. Both `@alacris/core` and `alacris`
+resolve to the same runtime, with matching aliases for `/store`, `/context`
+and `/signal`. Set `Config.UI` to load Alacris UI too.
 
 ### 2. Generating typed wrappers
 

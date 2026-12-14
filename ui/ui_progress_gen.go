@@ -58,7 +58,8 @@ type ProgressProps struct {
 // (`--ui-progress-pct`), so a value change is one property write. The
 // indeterminate mode is the Material two-bar translate/scale loop, written as
 // CSS keyframes; its cycle length derives from the motion tokens so a theme's
-// motion scale slows or stops it with everything else.
+// motion scale slows or stops it with everything else. In RTL the track is
+// mirrored while indeterminate, so the sweep runs from the inline start.
 func Progress(p ProgressProps) *alacris.Element {
 	e := alacris.E(ProgressTag)
 	if p.Value != 0 && p.Value != -1 {

@@ -501,6 +501,39 @@ test('a list can be deleted after confirming', async ({ page }) => {
   expect(items.every((it) => it.column !== 'doing')).toBe(true);
 });
 
+test('the store and both core imports share one reactive graph', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const core = await import('@alacris/core');
+    const { store } = await import('@alacris/core/store');
+    const state = store({ count: 0 });
+    const seen = [];
+    const stop = core.effect(() => { seen.push(state.count); });
+    state.count++;
+    core.flush();
+    stop();
+    return { shared: core === await import('alacris'), seen };
+  });
+  expect(result).toEqual({ shared: true, seen: [0, 1] });
+});
+
+test('the UI entry point registers the composer and chip field', async ({ page }) => {
+  await page.evaluate(() => {
+    for (const tag of ['ui-chat-composer', 'ui-chip-field']) {
+      const el = document.createElement(tag);
+      el.setAttribute('label', tag);
+      document.body.prepend(el);
+    }
+  });
+  const composer = page.locator('ui-chat-composer');
+  await composer.evaluate((el) => {
+    el.edits = [];
+    el.addEventListener('input', (event) => el.edits.push(event.detail?.value));
+  });
+  await composer.locator('textarea').fill('Draft');
+  expect(await composer.evaluate((el) => el.edits)).toEqual(['Draft']);
+  await expect(page.locator('ui-chip-field').getByRole('combobox')).toBeVisible();
+});
+
 test('Alacris UI is on the page', async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => !!customElements.get('ui-button')))

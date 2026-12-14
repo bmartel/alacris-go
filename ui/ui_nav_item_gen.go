@@ -90,8 +90,11 @@ type NavItemProps struct {
 //
 // <ui-nav-item> — one destination inside <ui-bottom-nav> or <ui-nav-rail>.
 //
-// Focus: the host is the roving tab stop (<ui-bottom-nav> assigns tabindex);
-// focus is forwarded to the inner button so Enter/Space activate natively.
+// Focus: the host is the roving tab stop (<ui-bottom-nav>/<ui-nav-rail> assign
+// tabindex); focus is forwarded to the inner button so Enter/Space activate
+// natively. When the host keeps the focus anyway (the forward doesn't take,
+// e.g. after the arrow keys moved to it), Enter/Space on the host press the
+// button themselves.
 func NavItem(p NavItemProps) *alacris.Element {
 	e := alacris.E(NavItemTag)
 	if p.Value != "" {

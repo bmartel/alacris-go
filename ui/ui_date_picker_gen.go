@@ -120,6 +120,18 @@ type DatePickerProps struct {
 	// The component defaults it to ''.
 	Locale string
 
+	// FirstDay is first day of the week, 0 (Sunday)–6; -1 = the locale's.
+	//
+	// The component defaults it to -1.
+	FirstDay float64
+
+	// Strings is localized text (see above).
+	//
+	// The component defaults it to null.
+	//
+	// Crosses as JSON in the strings attribute.
+	Strings map[string]any
+
 	// The component defaults it to false.
 	Disabled bool
 
@@ -145,7 +157,35 @@ type DatePickerProps struct {
 // `value` is an ISO date string (YYYY-MM-DD), or ” for none. Typing an
 // ISO or locale-formatted date into the field commits on blur / Enter.
 // Set `range` to pick a start and end; `change` then reports
-// `{ start, end, value }` where `value` is `start/end`.
+// `{ start, end, value }` where `value` is `start/end`. In range mode a
+// typed "start – end" (en/em dash, " - ", " to ", "→", or ISO/ISO) commits
+// both ends on blur / Enter.
+//
+// Typing understands ISO dates, the locale's numeric order (M/D/Y in en-US,
+// D/M/Y in en-GB, D.M.Y in de, Y/M/D in ja…; any of / . - or space between
+// parts, two-digit years are 20xx, a missing year is this year) and the
+// locale's month names, long or short (`parseDate` is exported).
+//
+// The docked calendar is a `popover` in the top layer, anchored to the field
+// (flips above it when there is no room below), so no ancestor's overflow,
+// transform or stacking context clips or covers it. The week starts on the
+// locale's first day (`Intl.Locale#getWeekInfo`) unless `firstDay` is set.
+//
+// Keyboard: Alt+ArrowDown or F4 opens the calendar and moves focus into it
+// (ArrowDown too while it is open). In the grid, arrows move a day / a week
+// (left and right mirror in RTL), Home / End go to the week's start / end,
+// PageUp / PageDown a month (with Shift a year), Enter or Space picks, and
+// Escape closes it with focus back in the field.
+//
+// Without a `label`, the field's accessible name is the host's `aria-label`
+// (moved onto the input), else the placeholder, else `strings.date`.
+//
+// Methods: `showPicker()` opens the calendar (focus stays where it is);
+// `focus(options)` focuses the text field.
+//
+// `strings` overrides the built-in English text, any subset of:
+// { previousMonth, nextMonth, openCalendar, closeCalendar, chooseDate,
+// selectDate, selectDates, selectedDate, selectedDates, ok, cancel, date }
 func DatePicker(p DatePickerProps) *alacris.Element {
 	e := alacris.E(DatePickerTag)
 	if p.Label != "" {
@@ -177,6 +217,12 @@ func DatePicker(p DatePickerProps) *alacris.Element {
 	}
 	if p.Locale != "" {
 		e.Prop("locale", p.Locale)
+	}
+	if p.FirstDay != 0 && p.FirstDay != -1 {
+		e.Prop("firstDay", p.FirstDay)
+	}
+	if len(p.Strings) > 0 {
+		e.Prop("strings", p.Strings)
 	}
 	if p.Disabled {
 		e.Prop("disabled", p.Disabled)
@@ -241,6 +287,12 @@ func (h DatePickerHandle) SetMax(v string) { h.handle.Set("max", v) }
 
 // SetLocale writes the locale prop.
 func (h DatePickerHandle) SetLocale(v string) { h.handle.Set("locale", v) }
+
+// SetFirstDay writes the firstDay prop.
+func (h DatePickerHandle) SetFirstDay(v float64) { h.handle.Set("firstDay", v) }
+
+// SetStrings writes the strings prop.
+func (h DatePickerHandle) SetStrings(v map[string]any) { h.handle.Set("strings", v) }
 
 // SetDisabled writes the disabled prop.
 func (h DatePickerHandle) SetDisabled(v bool) { h.handle.Set("disabled", v) }

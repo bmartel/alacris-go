@@ -1,6 +1,6 @@
 ---
 title: Alacris UI
-description: Sixty-eight Material Design 3 components, vendored and typed, with a theme engine that re-skins the page from Go.
+description: Material Design 3 components, vendored and typed, with a theme engine that re-skins the page from Go.
 sidebar:
   order: 5
 ---
@@ -8,7 +8,7 @@ sidebar:
 import { Aside } from '@astrojs/starlight/components';
 import GoExample from '../../../components/GoExample.astro';
 
-Alacris UI is sixty-eight Material Design 3 components, a three-tier token
+Alacris UI includes Material Design 3 components, a three-tier token
 system, and a theme engine, vendored in this module. Material is the default;
 override the tokens to change the brand colour, or to leave Material behind.
 
@@ -32,9 +32,8 @@ needs no npm. The typed wrappers live in
 
 ## What `Config.UI` turns on
 
-1. Adds `@alacris/core`, `@alacris/ui`, and the theme / motion / tokens
-   specifiers to the import map. `@alacris/core` points at the same bytes as
-   `alacris`, so the page has one reactive graph.
+1. Adds `@alacris/ui` and its theme, motion, tokens and components paths to
+   the import map. The core aliases are available even with UI disabled.
 2. Loads **every** component in the catalog and calls `applyTheme` with
    Material defaults (seed `#e8ad18`, Google Sans Flex, light/dark from the
    OS).
@@ -105,9 +104,11 @@ surface, grouped the way you reach for it.
 | Wrapper | Tag | Typical use |
 | --- | --- | --- |
 | `ui.TextField` | `ui-text-field` | Labels, supporting text, error, prefix/suffix. |
+| `ui.ChatComposer` | `ui-chat-composer` | Message drafts, attachments and send or stop actions. |
+| `ui.ChipField` | `ui-chip-field` | Filterable choices. Set `Multiple` for multi-select and `AllowCreate` for new values. |
 | `ui.Search` | `ui-search` | Filter chrome. The example board uses this. |
 | `ui.Select` | `ui-select` | A closed list of options. |
-| `ui.Autocomplete` | `ui-autocomplete` | Type-ahead over a list. Compose with chips for multi-select. |
+| `ui.Autocomplete` | `ui-autocomplete` | Type-ahead over a list. |
 | `ui.Option` | `ui-option` | A choice inside select, autocomplete, or a menu. |
 | `ui.Checkbox` | `ui-checkbox` | A single boolean. |
 | `ui.Radio` / `ui.RadioGroup` | `ui-radio`, `ui-radio-group` | Exclusive choice. |
@@ -154,6 +155,7 @@ surface, grouped the way you reach for it.
 | --- | --- | --- |
 | `ui.Card` | `ui-card` | A contained unit: a lane, a summary, a media tile. |
 | `ui.List` / `ui.ListItem` | `ui-list`, `ui-list-item` | Rows with leading/trailing slots. |
+| `ui.SwipeRow` | `ui-swipe-row` | Reveal row actions with a swipe. |
 | `ui.Table` / `ui.TableToolbar` / `ui.TableFooter` | `ui-table`, `ui-table-toolbar`, `ui-table-footer` | Tabular data with chrome. |
 | `ui.Text` | `ui-text` | Typed typography (headline, title, body, label). |
 | `ui.Avatar` | `ui-avatar` | A person or entity. Overlap them in a slot. |
@@ -175,8 +177,8 @@ example board:
   chips. It stays in the tree (`open=${() => !!draft()}`) so opening it is a
   prop write, not a mount.
 - **Member assignment** is an app element (`ala-member-select`) that puts
-  dismissible `ui-chip`s next to `ui-autocomplete`. Multi-select the design
-  system does not ship as one tag, built from two it does.
+  dismissible `ui-chip`s next to `ui-autocomplete`. For a built-in multi-select,
+  use `ui.ChipField(ui.ChipFieldProps{Multiple: true, Options: []any{"Ada", "Lin"}})`.
 
 ```templ
 @ui.Button(ui.ButtonProps{Variant: "filled"}) { Save }

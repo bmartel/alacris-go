@@ -1,4 +1,4 @@
-// <ui-search> — Material search bar.
+// <ui-search> — Material search bar. `el.focus()` focuses the inner input.
 //
 //   <ui-search label="Search mail" value=${q}
 //              @input=${(e) => q(e.detail.value)}
@@ -172,6 +172,7 @@ const styles = css`
     overflow-x: hidden;
     box-sizing: border-box;
     max-block-size: min(70vh, 360px);
+    max-block-size: min(70dvh, 360px);
     border-block-start: 1px solid ${t.divider};
     border-end-start-radius: ${t.panelRadius};
     border-end-end-radius: ${t.panelRadius};
@@ -191,6 +192,7 @@ define('ui-search', {
     formBind(host, { name, value, disabled });
     const hasLeading = signal(false);
     let input;
+    host.focus = (opts) => input?.focus(opts);
     let skipFocusOpen = false;
 
     const ph = computed(() => placeholder() || label() || 'Search');
@@ -283,11 +285,12 @@ define('ui-search', {
           <input part="input" ref=${(el) => (input = el)}
                  .value=${() => value() ?? ''}
                  placeholder=${ph}
+                 role="combobox"
                  aria-label=${() => label() || 'Search'}
                  aria-expanded=${() => String(open())}
                  aria-controls=${() => (showPanel() ? 'suggestions' : null)}
                  aria-autocomplete="list"
-                 aria-haspopup=${() => (isView() || slotted() ? 'true' : null)}
+                 aria-haspopup=${() => (isView() ? 'dialog' : slotted() ? 'listbox' : null)}
                  ?disabled=${disabled}
                  @input=${onInput} @change=${commit} @keydown=${onKeydown}
                  @focus=${onFocus}>

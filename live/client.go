@@ -64,7 +64,7 @@ func serveClient(w http.ResponseWriter, r *http.Request) {
 
 	body, etag := asset.body, asset.etag
 	if asset.gzBody != nil {
-		h.Set("Vary", "Accept-Encoding")
+		h.Add("Vary", "Accept-Encoding")
 		if alacris.AcceptsGzip(r) {
 			body, etag = asset.gzBody, asset.gzETag
 			h.Set("Content-Encoding", "gzip")

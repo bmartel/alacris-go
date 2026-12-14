@@ -6,8 +6,9 @@
 //     <ui-menu-item value="delete" icon="delete" danger>Delete</ui-menu-item>
 //   </ui-menu>
 //
-// The "anchor" slot renders inline; clicking it toggles the menu. The panel is
-// position:fixed, anchored to the slotted trigger, flips when it would
+// The "anchor" slot renders inline; clicking it toggles the menu (an anchor
+// wrapped in <ui-tooltip> works too: the popup state goes on the control).
+// The panel is position:fixed, anchored to the slotted trigger, flips when it would
 // overflow, and stays glued through scroll/resize. While open, focus moves to
 // the first item and arrows rove vertically; Escape closes and refocuses the
 // anchor, Tab and outside pointerdown close. Selecting an item emits `select`
@@ -46,8 +47,10 @@ const styles = css`
   .anchor { display: contents; }
   .panel {
     position: fixed;
-    inset-inline-start: 0;
-    inset-block-start: 0;
+    /* Physical on purpose: util/position.js writes viewport left/top. A
+       logical inset would become right: 0 in RTL and pin the panel there. */
+    left: 0;
+    top: 0;
     z-index: ${sys.z.popup};
     min-inline-size: ${t.minWidth};
     max-inline-size: ${t.maxWidth};
@@ -57,18 +60,11 @@ const styles = css`
     box-shadow: ${t.elevation};
     overflow-y: auto;
     max-block-size: calc(100vh - 16px);
+    max-block-size: calc(100dvh - 16px);
   }
+  /* In the top layer: drop the UA popover box; position() writes left/top. */
+  .panel[popover] { margin: 0; inset: auto; border: none; padding-inline: 0; color: inherit; }
 `;
-
-// transform-origin on the panel's anchor-facing corner, per placement.
-const originFor = (placement) => {
-  const [side, align = 'start'] = placement.split('-');
-  const cross = align === 'end' ? 'right' : align === 'center' ? 'center' : 'left';
-  if (side === 'top') return `bottom ${cross}`;
-  if (side === 'bottom') return `top ${cross}`;
-  const block = align === 'end' ? 'bottom' : align === 'center' ? 'center' : 'top';
-  return `${block} ${side === 'left' ? 'right' : 'left'}`;
-};
 
 define('ui-menu', {
   props: { open: false, placement: 'bottom-start' },
@@ -82,7 +78,11 @@ define('ui-menu', {
 
     const popupTrigger = (el) => {
       if (!el || el === host) return null;
-      return el.shadowRoot?.querySelector('button, a[href], [role="button"]') || el;
+      const own = el.shadowRoot?.querySelector('button, a[href], [role="button"]');
+      if (own) return own;
+      // A trigger wrapped in <ui-tooltip>: the control is the tooltip's child.
+      const inner = el.localName === 'ui-tooltip' ? el.firstElementChild : null;
+      return (inner && popupTrigger(inner)) || el;
     };
 
     const syncTrigger = () => {
@@ -158,13 +158,24 @@ define('ui-menu', {
     });
     onCleanup(() => stopPosition?.());
 
+    // position() also sets transform-origin to the anchor-facing corner, for
+    // the side it actually used (after any flip) and the writing direction.
+    const place = (el) => autoUpdate(el, anchorEl(), { placement: placement() });
     const panelRef = (el) => {
-      el.style.transformOrigin = originFor(placement());
-      stopPosition = autoUpdate(el, anchorEl(), { placement: placement() });
+      stopPosition?.();
+      stopPosition = place(el);
+      // Into the top layer once it is in the document: no ancestor's
+      // overflow, transform or stacking context can clip or cover it.
+      queueMicrotask(() => {
+        if (!el.isConnected || !open.peek()) return;
+        try { el.showPopover?.(); } catch { el.removeAttribute('popover'); }
+        stopPosition?.();
+        stopPosition = place(el);
+      });
     };
 
     const view = () => html`
-      <div class="panel" part="panel" role="menu" ref=${panelRef}>
+      <div class="panel" part="panel" popover="manual" role="menu" ref=${panelRef}>
         <slot></slot>
       </div>`;
 

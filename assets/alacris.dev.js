@@ -594,6 +594,14 @@ function classText(v) {
   return out;
 }
 var setStyleProp = (style, k, x) => k.charCodeAt(0) === 45 ? style.setProperty(k, x == null || x === false ? "" : x) : style[k] = x == null || x === false ? "" : x;
+var setAttr = (el, n, v) => {
+  if (v == null || v === false) {
+    if (el.hasAttribute(n)) el.removeAttribute(n);
+    return;
+  }
+  const s = v === true ? "" : "" + v;
+  if (el.getAttribute(n) !== s) el.setAttribute(n, s);
+};
 function setStyle(el, v) {
   if (v && typeof v === "object") {
     const style = el.style;
@@ -610,7 +618,7 @@ function setStyle(el, v) {
     return;
   }
   el.$$y = null;
-  v == null || v === false ? el.removeAttribute("style") : el.setAttribute("style", v);
+  setAttr(el, "style", v);
 }
 function prepare(p) {
   const n = p.n, c = n.charCodeAt(0);
@@ -627,15 +635,21 @@ function prepare(p) {
       return p;
     }
     p.wrap = 1;
-    const stop = mods.indexOf("stop") > -1, prevent = mods.indexOf("prevent") > -1;
-    const opts = { capture: mods.indexOf("capture") > -1, once: mods.indexOf("once") > -1, passive: mods.indexOf("passive") > -1 };
+    const has = (m) => mods.indexOf(m) > -1;
+    const stop = has("stop"), prevent = has("prevent"), self = has("self"), once = has("once");
+    const opts = { capture: has("capture"), once: once && !self, passive: has("passive") };
     p.mk = (el) => {
       const w = { h: null };
-      el.addEventListener(type, (e) => {
+      const on = (e) => {
+        if (self) {
+          if (e.target !== el) return;
+          if (once) el.removeEventListener(type, on, opts);
+        }
         if (stop) e.stopPropagation();
         if (prevent) e.preventDefault();
         if (w.h) w.h.call(el, e);
-      }, opts);
+      };
+      el.addEventListener(type, on, opts);
       return w;
     };
     p.set = (w, v) => {
@@ -646,7 +660,9 @@ function prepare(p) {
   if (n === "class") {
     p.set = (el, v) => {
       const t = classText(v);
-      t ? typeof el.className === "string" ? el.className = t : el.setAttribute("class", t) : el.removeAttribute("class");
+      if (!t) {
+        if (el.hasAttribute("class")) el.removeAttribute("class");
+      } else if (el.getAttribute("class") !== t) typeof el.className === "string" ? el.className = t : el.setAttribute("class", t);
     };
     return p;
   }
@@ -663,7 +679,9 @@ function prepare(p) {
   }
   if (c === 63) {
     const k2 = n.slice(1);
-    p.set = (el, v) => el.toggleAttribute(k2, !!v);
+    p.set = (el, v) => {
+      if (el.hasAttribute(k2) !== !!v) el.toggleAttribute(k2, !!v);
+    };
     return p;
   }
   if (n === "ref") {
@@ -679,7 +697,7 @@ function prepare(p) {
       el[k] = v;
       return;
     }
-    v == null || v === false ? el.removeAttribute(n) : el.setAttribute(n, v === true ? "" : v);
+    setAttr(el, n, v);
   };
   return p;
 }
@@ -773,20 +791,16 @@ var Inst = class {
   }
 };
 var writeText = (el, v) => {
-  if (v == null || v === false || v === true) {
-    el.textContent = "";
-    return 1;
-  }
-  const t = typeof v;
-  if (t === "string") {
-    el.textContent = v;
-    return 1;
-  }
-  if (t === "number") {
-    el.textContent = "" + v;
-    return 1;
-  }
-  return 0;
+  let s;
+  if (v == null || v === false || v === true) s = "";
+  else if (typeof v === "string") s = v;
+  else if (typeof v === "number") s = "" + v;
+  else return 0;
+  const f = el.firstChild;
+  if (s === "" ? !f : f && f === el.lastChild && f.nodeType === 3 && f.data === s) return 1;
+  if (f && f === el.lastChild && f.nodeType === 3 && s !== "") f.data = s;
+  else el.textContent = s;
+  return 1;
 };
 var Sole = class {
   constructor(el, rt) {
@@ -837,7 +851,8 @@ var Child = class _Child {
   }
   text(v) {
     if (this.tn) {
-      this.tn.data = v;
+      const s = "" + v;
+      if (this.tn.data !== s) this.tn.data = s;
       return;
     }
     this.clear();

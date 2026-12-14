@@ -218,7 +218,9 @@ const styles = css`
     position: fixed;
     z-index: ${sys.z.popup};
     min-inline-size: 112px;
+    max-inline-size: calc(100vw - 16px);
     max-block-size: 40vh;
+    max-block-size: 40dvh;
     /* The filter field stays put while the options scroll under it, so the
        panel is a column and the list is what overflows. Without this the box
        you are typing into scrolls off the top of the list it is filtering. */
@@ -230,6 +232,8 @@ const styles = css`
     box-shadow: ${sys.elevation[2]};
     transform-origin: top center;
   }
+  /* In the top layer: drop the UA popover box; position() writes left/top. */
+  .panel[popover] { margin: 0; inset: auto; border: none; padding: 0; color: ${t.fg}; }
   .options { overflow: auto; padding-block: ${sys.space(2)}; }
 
   .search {
@@ -321,17 +325,34 @@ define('ui-select', {
       if (mode === 'always' || mode === 'true') return true;
       return optionEls().length >= Number(searchThreshold() || 8);
     });
+    // Fold option labels once per option-list change rather than reading DOM
+    // text and normalizing Unicode on every keystroke.
+    const indexedOpts = computed(() => optionEls().map((el) => {
+      const label = optLabel(el);
+      return { el, label, folded: fold(label) };
+    }));
     // Every list the keyboard walks and the panel shows is this one, not
     // optionEls: an arrow key that steps onto a hidden option looks broken.
     const shownEls = computed(() => {
       const opts = optionEls();
       const q = fold(query()).trim();
       if (!q || !searching()) return opts;
-      return opts.filter((o) => fold(optLabel(o)).includes(q));
+      return indexedOpts().filter((item) => item.folded.includes(q)).map((item) => item.el);
     });
     effect(() => {
-      const shown = new Set(shownEls());
-      for (const o of optionEls()) o.toggleAttribute('data-ui-filtered', !shown.has(o));
+      const opts = optionEls();
+      const shown = shownEls();
+      if (shown === opts) {
+        for (const o of opts) {
+          if (o.hasAttribute('data-ui-filtered')) o.removeAttribute('data-ui-filtered');
+        }
+        return;
+      }
+      const visible = new Set(shown);
+      for (const o of opts) {
+        const hide = !visible.has(o);
+        if (o.hasAttribute('data-ui-filtered') !== hide) o.toggleAttribute('data-ui-filtered', hide);
+      }
     });
     // A narrowed list has a new first row, and the active option has to be on
     // it — otherwise Enter commits something no longer on screen.
@@ -352,17 +373,25 @@ define('ui-select', {
        disabled() && 'disabled', label() && 'has-label'].filter(Boolean).join(' '));
 
     // Mirror selection + keyboard-active state onto the options (attributes,
-    // so options that upgrade after us still pick the state up).
+    // so options that upgrade after us still pick the state up). Keep them
+    // separate so typing or arrowing only updates the two affected options
+    // instead of scanning every option on each keystroke.
     effect(() => {
       const opts = optionEls();
       const v = value();
-      const isOpen = open();
-      const ai = activeIndex();
-      const activeEl = isOpen ? shownEls()[ai] : null;
-      opts.forEach((o) => {
-        o.toggleAttribute('selected', optValue(o) === v);
-        o.toggleAttribute('active', o === activeEl);
-      });
+      for (const o of opts) {
+        const sel = optValue(o) === v;
+        if (o.hasAttribute('selected') !== sel) o.toggleAttribute('selected', sel);
+      }
+    });
+    let prevActiveEl = null;
+    effect(() => {
+      const next = open() ? (shownEls()[activeIndex()] ?? null) : null;
+      if (prevActiveEl && prevActiveEl !== next && prevActiveEl.hasAttribute('active')) {
+        prevActiveEl.removeAttribute('active');
+      }
+      if (next && !next.hasAttribute('active')) next.setAttribute('active', '');
+      prevActiveEl = next;
     });
     const activeId = computed(() => (open() ? shownEls()[activeIndex()]?.id ?? null : null));
 
@@ -477,9 +506,21 @@ define('ui-select', {
       }
     };
 
+    const place = (el) => autoUpdate(el, fieldEl, {
+      placement: 'bottom-start', matchWidth: true, steadyWidth: true, offset: 4,
+    });
     const panelRef = (el) => {
       stopAuto?.();
-      stopAuto = autoUpdate(el, fieldEl, { placement: 'bottom-start', matchWidth: true, offset: 4 });
+      stopAuto = place(el);
+      // Into the top layer once it is in the document: no ancestor's
+      // overflow, transform or stacking context can clip or cover it (a
+      // select in a card used to open underneath the next card).
+      queueMicrotask(() => {
+        if (!el.isConnected || !open.peek()) return;
+        try { el.showPopover?.(); } catch { el.removeAttribute('popover'); }
+        stopAuto?.();
+        stopAuto = place(el);
+      });
     };
 
     // Typing filters, so the arrows and Enter have to work from the field the
@@ -523,7 +564,7 @@ define('ui-select', {
                @keydown=${onSearchKeydown}
                ref=${searchRef}></div>`;
     const panelView = () => html`
-      <div class="panel" part="panel" ref=${panelRef}>
+      <div class="panel" part="panel" popover="manual" ref=${panelRef}>
         ${() => (searching() ? searchView() : null)}
         <div class="options" role="listbox" id="listbox" aria-label=${() => label() || null}>
           <slot></slot>

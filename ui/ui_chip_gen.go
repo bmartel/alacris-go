@@ -65,7 +65,7 @@ type ChipProps struct {
 	// The component defaults it to 'assist'.
 	Variant string
 
-	// Selected is filter chips only.
+	// Selected is filter chips (toggle, check icon) and input chips (MD3 selected input chip: filled, no check; the app owns the state and its ARIA).
 	//
 	// The component defaults it to false.
 	Selected bool

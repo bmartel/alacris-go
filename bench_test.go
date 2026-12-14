@@ -14,6 +14,13 @@ type benchItem struct {
 	Done bool   `json:"done"`
 }
 
+func BenchmarkRuntimeHandlerBuild(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		buildRuntimeHandler()
+	}
+}
+
 func BenchmarkElementScalarProps(b *testing.B) {
 	ctx := templ.InitializeContext(context.Background())
 	b.ReportAllocs()

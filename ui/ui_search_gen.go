@@ -122,7 +122,7 @@ type SearchProps struct {
 
 // Search renders <ui-search>.
 //
-// <ui-search> — Material search bar.
+// <ui-search> — Material search bar. `el.focus()` focuses the inner input.
 //
 // <ui-search label="Search mail" value=${q}
 // A pill-shaped field with a leading search icon, a trailing clear control

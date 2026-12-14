@@ -9,7 +9,8 @@
 // Distinct from <ui-drawer> (navigation) and <ui-sheet> (bottom). Modal
 // (default): a scrim plus a panel that slides in from the end edge. Focus is
 // trapped and page scroll locked while open. The PARENT owns `open`. Standard:
-// an in-flow panel that animates its inline size — no scrim, no trap.
+// an in-flow panel that animates its inline size — no scrim, no trap — with
+// the same headline, close button and actions area as the modal sheet.
 //
 // @prop  {boolean} open=false
 // @prop  {string}  variant='modal' — modal | standard
@@ -33,6 +34,8 @@ import { presence } from '../motion/presence.js';
 import { animate, fx, releaseFill } from '../motion/animate.js';
 import { createSwipeTracker, rubberBand } from '../motion/gesture.js';
 import { focusTrap, scrollLock } from '../util/focus.js';
+import { overlayOn, fitToViewport } from '../util/viewport.js';
+import { physicalEdge } from '../util/dir.js';
 import './ui-icon-button.js';
 
 const t = vars('ui-side-sheet', {
@@ -45,39 +48,34 @@ const t = vars('ui-side-sheet', {
 
 const styles = css`
   :host { display: contents; }
+  ${overlayOn('.overlay')}
   .overlay {
-    position: fixed;
-    inset: 0;
-    inline-size: 100vw;
-    block-size: 100vh;
-    max-inline-size: 100vw;
-    max-block-size: 100vh;
-    margin: 0;
-    padding: 0;
-    border: none;
-    background: transparent;
-    overflow: visible;
     z-index: ${sys.z.modal};
     display: block;
   }
   .overlay:popover-open {
     display: block;
   }
-  .overlay::backdrop {
-    display: none;
-  }
   .scrim { position: absolute; inset: 0; background: ${t.scrim}; }
+  /* Full height of the visible viewport (the overlay is inset-sized, not
+     100vh), stopping above the on-screen keyboard. */
   .surface {
     position: absolute;
-    inset-block: 0;
+    inset-block-start: var(--ui-vv-top, 0px);
+    inset-block-end: var(--ui-vv-bottom, 0px);
     display: flex;
     flex-direction: column;
     inline-size: ${t.width};
+    max-inline-size: 100%;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     background: ${t.bg};
     color: ${t.fg};
     box-shadow: ${sys.elevation[1]};
     touch-action: pan-y;
   }
+  .surface.left { padding-left: env(safe-area-inset-left, 0px); }
+  .surface.right { padding-right: env(safe-area-inset-right, 0px); }
   .surface.start {
     inset-inline-start: 0;
     border-start-end-radius: ${t.radius};
@@ -89,6 +87,7 @@ const styles = css`
     border-end-start-radius: ${t.radius};
   }
   .header {
+    flex: none;
     display: flex;
     align-items: center;
     gap: ${sys.space(1)};
@@ -103,13 +102,16 @@ const styles = css`
   }
   .body {
     flex: 1;
+    min-block-size: 0;
     overflow: auto;
+    overscroll-behavior: contain;
     padding: ${sys.space(2)} ${sys.space(6)} ${sys.space(6)};
     font: ${sys.type.bodyMd};
     letter-spacing: ${sys.tracking.bodyMd};
     color: ${sys.color.onSurfaceVariant};
   }
   .actions {
+    flex: none;
     display: flex;
     justify-content: flex-end;
     gap: ${sys.space(2)};
@@ -119,6 +121,10 @@ const styles = css`
 
   .std {
     display: block;
+    /* The host is display: contents, so this panel is the flex item when the
+       sheet sits in a row: it must keep its width, not shrink to nothing. */
+    flex: none;
+    block-size: 100%;
     inline-size: 0;
     overflow: hidden;
     background: ${t.bg};
@@ -126,7 +132,12 @@ const styles = css`
     transition: inline-size ${sys.duration.medium2} ${sys.easing.emphasized};
   }
   .std.open { inline-size: ${t.width}; }
-  .std-inner { inline-size: ${t.width}; }
+  .std-inner {
+    display: flex;
+    flex-direction: column;
+    inline-size: ${t.width};
+    block-size: 100%;
+  }
 `;
 
 define('ui-side-sheet', {
@@ -145,8 +156,11 @@ define('ui-side-sheet', {
       host.emit('close', { reason });
     };
 
-    const slideIn = () => (anchor.peek() === 'start' ? fx.slideInLeft : fx.slideInRight);
-    const slideOut = () => (anchor.peek() === 'start' ? fx.slideOutLeft : fx.slideOutRight);
+    // `anchor` is logical; the slide and the swipe are physical. In RTL the
+    // start edge is the right one.
+    const onRight = () => physicalEdge(host, anchor.peek()) === 'right';
+    const slideIn = () => (onRight() ? fx.slideInRight : fx.slideInLeft);
+    const slideOut = () => (onRight() ? fx.slideOutRight : fx.slideOutLeft);
 
     const onDocKeydown = (e) => {
       if (e.key === 'Escape') requestClose('esc');
@@ -182,6 +196,7 @@ define('ui-side-sheet', {
       releaseTrap?.();
       unlock?.();
       tracker?.destroy();
+      stopFit?.();
     });
 
     const surfaceRef = (el) => {
@@ -201,9 +216,9 @@ define('ui-side-sheet', {
           el.style.transition = 'none';
         },
         onMove({ dx }) {
-          const isEnd = anchor.peek() === 'end';
+          const right = onRight();
           let effectiveDx = dx;
-          if (isEnd) {
+          if (right) {
             if (dx < 0) effectiveDx = rubberBand(dx, 0.2);
           } else {
             if (dx > 0) effectiveDx = rubberBand(dx, 0.2);
@@ -214,14 +229,14 @@ define('ui-side-sheet', {
           if (scrimEl) scrimEl.style.opacity = String(1 - progress * 0.7);
         },
         onEnd({ dx, vx, cancelled }) {
-          const isEnd = anchor.peek() === 'end';
+          const right = onRight();
           const w = el.offsetWidth || 300;
-          const dismissDirection = isEnd ? (vx > 0.4 || dx > w * 0.35) : (vx < -0.4 || dx < -w * 0.35);
+          const dismissDirection = right ? (vx > 0.4 || dx > w * 0.35) : (vx < -0.4 || dx < -w * 0.35);
           const shouldDismiss = !cancelled && dismissDirection;
 
           if (shouldDismiss) {
             closingViaSwipe = true;
-            const targetTransform = isEnd ? 'translateX(100%)' : 'translateX(-100%)';
+            const targetTransform = right ? 'translateX(100%)' : 'translateX(-100%)';
             const remaining = Math.max(0, w - Math.abs(dx));
             const ms = Math.min(300, Math.max(120, Math.round(remaining / (Math.max(Math.abs(vx), 0.8)))));
             if (scrimEl) {
@@ -261,7 +276,10 @@ define('ui-side-sheet', {
       sync();
     };
 
+    let stopFit = null;
     const overlayRef = (el) => {
+      stopFit?.();
+      stopFit = fitToViewport(el, host);
       queueMicrotask(() => {
         try {
           if (el.isConnected) el.showPopover?.();
@@ -274,7 +292,7 @@ define('ui-side-sheet', {
         <div class="scrim" part="scrim" aria-hidden="true"
              ref=${(el) => { scrimEl = el; }}
              @click=${() => requestClose('scrim')}></div>
-        <aside class=${() => `surface ${anchor()}`} part="surface" role="dialog" aria-modal="true"
+        <div class=${() => `surface ${anchor()} ${onRight() ? 'right' : 'left'}`} part="surface" role="dialog" aria-modal="true"
                aria-labelledby=${() => (hasHeadline() ? 'headline' : null)}
                aria-label=${() => (hasHeadline() ? null : (label() || 'Side sheet'))}
                tabindex="-1" ref=${surfaceRef}>
@@ -290,7 +308,7 @@ define('ui-side-sheet', {
                ref=${(el) => hasSlot(el.querySelector('slot'), (has) => el.classList.toggle('has', has))}>
             <slot name="actions"></slot>
           </div>
-        </aside>
+        </div>
       </div>`;
 
     return html`
@@ -306,8 +324,13 @@ define('ui-side-sheet', {
                        ref=${(el) => hasSlot(el.querySelector('slot'), (has) => hasHeadline.set(has))}>
                     <slot name="headline"></slot>
                   </div>
+                  <ui-icon-button icon="close" label="Close" @click=${() => requestClose('method')}></ui-icon-button>
                 </div>
                 <div class="body" part="body"><slot></slot></div>
+                <div class="actions" part="actions"
+                     ref=${(el) => hasSlot(el.querySelector('slot'), (has) => el.classList.toggle('has', has))}>
+                  <slot name="actions"></slot>
+                </div>
               </div>
             </aside>`
           : null}
@@ -318,6 +341,8 @@ define('ui-side-sheet', {
         onEntered: () => host.emit('opened'),
         onExited: () => {
           tracker?.destroy();
+          stopFit?.();
+          stopFit = null;
           host.emit('closed');
         },
       })}`;

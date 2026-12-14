@@ -8,7 +8,35 @@
 // `value` is an ISO date string (YYYY-MM-DD), or '' for none. Typing an
 // ISO or locale-formatted date into the field commits on blur / Enter.
 // Set `range` to pick a start and end; `change` then reports
-// `{ start, end, value }` where `value` is `start/end`.
+// `{ start, end, value }` where `value` is `start/end`. In range mode a
+// typed "start – end" (en/em dash, " - ", " to ", "→", or ISO/ISO) commits
+// both ends on blur / Enter.
+//
+// Typing understands ISO dates, the locale's numeric order (M/D/Y in en-US,
+// D/M/Y in en-GB, D.M.Y in de, Y/M/D in ja…; any of / . - or space between
+// parts, two-digit years are 20xx, a missing year is this year) and the
+// locale's month names, long or short (`parseDate` is exported).
+//
+// The docked calendar is a `popover` in the top layer, anchored to the field
+// (flips above it when there is no room below), so no ancestor's overflow,
+// transform or stacking context clips or covers it. The week starts on the
+// locale's first day (`Intl.Locale#getWeekInfo`) unless `firstDay` is set.
+//
+// Keyboard: Alt+ArrowDown or F4 opens the calendar and moves focus into it
+// (ArrowDown too while it is open). In the grid, arrows move a day / a week
+// (left and right mirror in RTL), Home / End go to the week's start / end,
+// PageUp / PageDown a month (with Shift a year), Enter or Space picks, and
+// Escape closes it with focus back in the field.
+//
+// Without a `label`, the field's accessible name is the host's `aria-label`
+// (moved onto the input), else the placeholder, else `strings.date`.
+//
+// Methods: `showPicker()` opens the calendar (focus stays where it is);
+// `focus(options)` focuses the text field.
+//
+// `strings` overrides the built-in English text, any subset of:
+//   { previousMonth, nextMonth, openCalendar, closeCalendar, chooseDate,
+//     selectDate, selectDates, selectedDate, selectedDates, ok, cancel, date }
 //
 // @prop  {string}  label=''
 // @prop  {string}  value=''         — ISO date (YYYY-MM-DD); range: start/end
@@ -20,6 +48,8 @@
 // @prop  {string}  min=''           — inclusive ISO lower bound
 // @prop  {string}  max=''           — inclusive ISO upper bound
 // @prop  {string}  locale=''        — BCP 47 tag; empty uses the runtime locale
+// @prop  {number}  firstDay=-1      — first day of the week, 0 (Sunday)–6; -1 = the locale's
+// @prop  {object}  strings=null     — localized text (see above)
 // @prop  {boolean} disabled=false
 // @prop  {boolean} required=false
 // @prop  {string}  name=''          — form participation
@@ -41,6 +71,8 @@ import { autoUpdate } from '../util/position.js';
 import { escapeLayer } from '../util/keys.js';
 import { popupEvent } from '../util/popup.js';
 import { focusTrap, scrollLock } from '../util/focus.js';
+import { isRtl } from '../util/dir.js';
+import { overlayOn, visiblePadding, fitToViewport } from '../util/viewport.js';
 import './ui-icon-button.js';
 import './ui-button.js';
 
@@ -67,23 +99,190 @@ const formatRange = (start, end, locale) => {
 };
 const monthTitle = (d, locale) =>
   new Intl.DateTimeFormat(loc(locale), { month: 'long', year: 'numeric' }).format(d);
-const weekdays = (locale) => {
-  const fmt = new Intl.DateTimeFormat(loc(locale), { weekday: 'narrow' });
-  return Array.from({ length: 7 }, (_, i) => fmt.format(new Date(2026, 7, 9 + i)));
+const fullDate = (iso, locale) => {
+  const d = parseISO(iso);
+  return d ? new Intl.DateTimeFormat(loc(locale), { dateStyle: 'full' }).format(d) : '';
 };
-const parseTyped = (text) => {
-  const t = (text || '').trim();
-  if (!t) return '';
-  if (parseISO(t)) return t;
-  const d = new Date(t);
+// 2026-08-09 is a Sunday.
+const weekdays = (locale, first = 0) => {
+  const fmt = new Intl.DateTimeFormat(loc(locale), { weekday: 'narrow' });
+  return Array.from({ length: 7 }, (_, i) => fmt.format(new Date(2026, 7, 9 + ((first + i) % 7))));
+};
+
+/**
+ * The first day of the week for a locale, 0 (Sunday)–6, from
+ * `Intl.Locale#getWeekInfo()` (or the older `weekInfo` getter); Sunday when
+ * the runtime does not say.
+ */
+export const weekStart = (locale) => {
+  try {
+    const l = new Intl.Locale(locale || (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+    const info = typeof l.getWeekInfo === 'function' ? l.getWeekInfo() : l.weekInfo;
+    const d = info?.firstDay;
+    return typeof d === 'number' && d >= 1 && d <= 7 ? d % 7 : 0;
+  } catch {
+    return 0;
+  }
+};
+
+// Folds case, diacritics and trailing dots so "Okt." matches "okt".
+const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\.+$/, '').trim();
+const namesCache = new Map();
+const monthNames = (locale) => {
+  const key = locale || '';
+  if (namesCache.has(key)) return namesCache.get(key);
+  const out = [];
+  const forms = [{ month: 'long' }, { month: 'short' }, { day: 'numeric', month: 'long' }, { day: 'numeric', month: 'short' }];
+  for (const lc of [loc(locale), 'en-US']) {
+    for (const opts of forms) {
+      let fmt;
+      try { fmt = new Intl.DateTimeFormat(lc, opts); } catch { continue; }
+      for (let m = 0; m < 12; m++) {
+        const part = fmt.formatToParts(new Date(2026, m, 15)).find((x) => x.type === 'month');
+        const name = part && fold(part.value);
+        if (name && !/^\d+$/.test(name)) out.push({ name, m });
+      }
+    }
+  }
+  namesCache.set(key, out);
+  return out;
+};
+const monthOf = (word, locale, exact) => {
+  const w = fold(word);
+  if (!w || /^\d/.test(w)) return -1;
+  const names = monthNames(locale);
+  const hit = exact ? names.find((n) => n.name === w) : w.length >= 3 && names.find((n) => n.name.startsWith(w));
+  return hit ? hit.m : -1;
+};
+const numericOrder = (locale) => {
+  try {
+    const parts = new Intl.DateTimeFormat(loc(locale), { year: 'numeric', month: 'numeric', day: 'numeric' })
+      .formatToParts(new Date(2026, 9, 3));
+    const order = parts.map((x) => x.type).filter((x) => x === 'day' || x === 'month' || x === 'year');
+    return order.length === 3 ? order : ['month', 'day', 'year'];
+  } catch {
+    return ['month', 'day', 'year'];
+  }
+};
+const fullYear = (y) => (y < 100 ? 2000 + y : y);
+const isoOf = (y, m, d) => {
+  const iso = `${String(y).padStart(4, '0')}-${pad(m)}-${pad(d)}`;
+  return parseISO(iso) ? iso : null;
+};
+
+/**
+ * Parse a typed date in `locale` to an ISO date (YYYY-MM-DD). Returns '' for
+ * empty text and null when it cannot be read.
+ */
+export const parseDate = (text, locale = '', now = new Date()) => {
+  const raw = String(text ?? '').replace(/[  ]/g, ' ').trim();
+  if (!raw) return '';
+  if (parseISO(raw)) return raw;
+  // CJK forms: 2026年10月3日, 2026년 10월 3일.
+  const tokens = raw
+    .replace(/[年月日년월일]/g, ' ')
+    .split(/[\s/.,\-–]+/)
+    .filter(Boolean);
+  const nums = tokens.filter((tok) => /^\d+$/.test(tok));
+  const words = tokens.filter((tok) => !/^\d+$/.test(tok));
+  // An exact month name wins over a prefix ("mar." the weekday vs "mars").
+  let month = -1;
+  for (const exact of [true, false]) {
+    for (const w of words) {
+      const m = monthOf(w, locale, exact);
+      if (m >= 0) { month = m; break; }
+    }
+    if (month >= 0) break;
+  }
+  const order = numericOrder(locale);
+  if (month >= 0 && nums.length >= 1 && nums.length <= 2) {
+    let day, year;
+    if (nums.length === 1) {
+      day = +nums[0];
+      year = now.getFullYear();
+    } else {
+      const longAt = nums.findIndex((n) => n.length >= 3);
+      if (longAt >= 0) {
+        year = +nums[longAt];
+        day = +nums[1 - longAt];
+      } else {
+        // Both short: the locale says whether the day comes before the year.
+        const dayFirst = order.indexOf('day') < order.indexOf('year');
+        day = +nums[dayFirst ? 0 : 1];
+        year = fullYear(+nums[dayFirst ? 1 : 0]);
+      }
+    }
+    const iso = isoOf(year, month + 1, day);
+    if (iso) return iso;
+  }
+  if (month < 0 && (nums.length === 3 || nums.length === 2) && nums.length === tokens.length) {
+    const parts = {};
+    if (nums.length === 3 && nums[0].length >= 3) {
+      Object.assign(parts, { year: +nums[0], month: +nums[1], day: +nums[2] });
+    } else if (nums.length === 3) {
+      order.forEach((k, i) => (parts[k] = +nums[i]));
+      parts.year = fullYear(parts.year);
+    } else {
+      order.filter((k) => k !== 'year').forEach((k, i) => (parts[k] = +nums[i]));
+      parts.year = now.getFullYear();
+    }
+    const iso = isoOf(parts.year, parts.month, parts.day);
+    if (iso) return iso;
+  }
+  const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : toISO(d);
+};
+
+/**
+ * Parse a typed range ("a – b", "a - b", "a to b", "a → b", or ISO/ISO).
+ * Returns { start, end } in order, { start: '', end: '' } for empty text,
+ * or null when either end cannot be read.
+ */
+export const parseDateRange = (text, locale = '', now = new Date()) => {
+  const raw = String(text ?? '').trim();
+  if (!raw) return { start: '', end: '' };
+  const iso = /^(\d{4}-\d{2}-\d{2})\s*\/\s*(\d{4}-\d{2}-\d{2})$/.exec(raw);
+  const halves = iso ? [iso[1], iso[2]] : raw.split(/\s*[–—→]\s*|\s+-\s+|\s+to\s+/i);
+  if (halves.length !== 2) return null;
+  let a = parseDate(halves[0], locale, now);
+  let b = parseDate(halves[1], locale, now);
+  if (!a || !b) return null;
+  if (b < a) [a, b] = [b, a];
+  return { start: a, end: b };
+};
+
+const DEFAULT_STRINGS = {
+  previousMonth: 'Previous month',
+  nextMonth: 'Next month',
+  openCalendar: 'Open calendar',
+  closeCalendar: 'Close calendar',
+  chooseDate: 'Choose date',
+  selectDate: 'Select date',
+  selectDates: 'Select dates',
+  selectedDate: 'Selected date',
+  selectedDates: 'Selected dates',
+  ok: 'OK',
+  cancel: 'Cancel',
+  date: 'Date',
+};
+
+const addDays = (iso, n) => {
+  const d = parseISO(iso);
+  return d ? toISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)) : iso;
+};
+const addMonths = (iso, n) => {
+  const d = parseISO(iso);
+  if (!d) return iso;
+  const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate();
+  return toISO(new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last)));
 };
 const startOfMonth = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
 const todayISO = () => toISO(new Date());
-const monthCells = (view, selected, min, max, today, rangeStart = '', rangeEnd = '') => {
+const monthCells = (view, selected, min, max, today, rangeStart = '', rangeEnd = '', first = 0) => {
   const y = view.getFullYear();
   const m = view.getMonth();
-  const start = new Date(y, m, 1 - new Date(y, m, 1).getDay());
+  const lead = (new Date(y, m, 1).getDay() - first + 7) % 7;
+  const start = new Date(y, m, 1 - lead);
   const cells = [];
   for (let i = 0; i < 42; i++) {
     const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
@@ -237,6 +436,7 @@ const styles = css`
                 scale ${sys.duration.short3} ${sys.easing.standard},
                 color ${sys.duration.short2} ${sys.easing.standard};
   }
+  :host(:dir(rtl)) .label { transform-origin: 100% 50%; }
   .filled.floating .label { translate: 0 calc(-50% - 16px); scale: 0.75; }
   .outlined.floating .label {
     translate: 0 calc(-50% - (${t.height} + var(--ui-density, 0) * 4px) / 2);
@@ -271,27 +471,29 @@ const styles = css`
     color: ${t.fg};
     overflow: auto;
   }
-  .overlay {
-    position: fixed;
-    inset: 0;
-    inline-size: 100vw;
-    block-size: 100vh;
-    max-inline-size: 100vw;
-    max-block-size: 100vh;
+  /* In the top layer: drop the UA popover box; position() writes left/top. */
+  .panel[popover] {
     margin: 0;
-    padding: 0;
+    inset: auto;
     border: none;
-    background: transparent;
-    overflow: visible;
+  }
+  ${overlayOn('.overlay')}
+  .overlay {
     z-index: ${sys.z.popup};
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* Inset-sized (the visible viewport, not 100vh), clear of the keyboard
+       and screen cutouts. */
+    ${visiblePadding('24px')}
   }
   .overlay:popover-open {
-    display: grid;
+    display: flex;
   }
-  .overlay::backdrop {
-    display: none;
+  /* With the keyboard up every pixel counts: keep only a small margin. */
+  .overlay[data-keyboard] {
+    padding-top: calc(var(--ui-vv-top, 0px) + max(8px, env(safe-area-inset-top, 0px)));
+    padding-bottom: calc(var(--ui-vv-bottom, 0px) + 8px);
   }
   .scrim { position: absolute; inset: 0; background: ${t.scrim}; }
   .modal-surface {
@@ -304,9 +506,24 @@ const styles = css`
     border-radius: ${t.panelRadius};
     box-shadow: ${sys.elevation[3]};
     color: ${t.fg};
-    min-inline-size: min(360px, calc(100vw - 48px));
-    max-inline-size: calc(100vw - 48px);
+    min-inline-size: min(360px, 100%);
+    max-inline-size: 100%;
+    max-block-size: 100%;
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
   }
+  /* On a short (landscape) screen the calendar scrolls; OK/Cancel stay put. */
+  .modal-body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: ${sys.space(2)};
+  }
+  .modal-surface .actions { flex: none; }
   .headline {
     padding-inline: ${sys.space(3)};
     font: ${sys.type.labelMd};
@@ -461,13 +678,32 @@ define('ui-date-picker', {
   props: {
     label: '', value: '', range: false, start: '', end: '',
     variant: 'filled', presentation: 'docked',
-    min: '', max: '', locale: '', disabled: false, required: false,
+    min: '', max: '', locale: '', firstDay: -1, strings: null,
+    disabled: false, required: false,
     name: '', placeholder: '',
   },
   styles: [base, styles],
   setup(p, host) {
-    const { label, value, range, start, end, variant, presentation, min, max, locale, disabled, required, name, placeholder } = p;
+    const { label, value, range, start, end, variant, presentation, min, max, locale, firstDay, strings, disabled, required, name, placeholder } = p;
     formBind(host, { name, value, disabled });
+
+    const S = computed(() => ({ ...DEFAULT_STRINGS, ...(strings() || {}) }));
+    const ws = computed(() => {
+      const f = Number(firstDay());
+      return Number.isInteger(f) && f >= 0 && f <= 6 ? f : weekStart(locale());
+    });
+    // The host's aria-label names the input (a label on a role-less host
+    // would be prohibited ARIA), kept in step if it is set again.
+    const hostLabel = signal('');
+    const takeLabel = () => {
+      const v = host.getAttribute('aria-label');
+      if (v == null) return;
+      hostLabel.set(v);
+      host.removeAttribute('aria-label');
+    };
+    takeLabel();
+    const labelObserver = typeof MutationObserver === 'function' ? new MutationObserver(takeLabel) : null;
+    labelObserver?.observe(host, { attributes: true, attributeFilter: ['aria-label'] });
 
     const open = signal(false);
     const focused = signal(false);
@@ -477,7 +713,11 @@ define('ui-date-picker', {
     const draftStart = signal(start());
     const draftEnd = signal(end());
     const rangeAnchor = signal('');
+    // The day that holds the grid's one tab stop.
+    const focusIso = signal(todayISO());
+    const rtl = signal(false);
     let fieldEl = null;
+    let inputEl = null;
     let modalSurfaceEl = null;
     let stopAuto = null;
     let releaseTrap = null;
@@ -507,14 +747,23 @@ define('ui-date-picker', {
     const liveEnd = computed(() => (range() && open() ? draftEnd() : end()));
     const cells = computed(() =>
       monthCells(viewMonth(), selected(), min(), max(), todayISO(),
-        range() ? liveStart() : '', range() ? liveEnd() : ''));
+        range() ? liveStart() : '', range() ? liveEnd() : '', ws()));
     const title = computed(() => monthTitle(viewMonth(), locale()));
-    const heads = computed(() => weekdays(locale()));
+    const heads = computed(() => weekdays(locale(), ws()));
     const pickedLabel = computed(() => range()
-      ? (formatRange(liveStart(), liveEnd(), locale()) || 'Selected dates')
-      : (formatDate(selected(), locale()) || 'Selected date'));
+      ? (formatRange(liveStart(), liveEnd(), locale()) || S().selectedDates)
+      : (formatDate(selected(), locale()) || S().selectedDate));
+    const prevDisabled = computed(() => {
+      const v = viewMonth();
+      return !!min() && toISO(new Date(v.getFullYear(), v.getMonth(), 0)) < min();
+    });
+    const nextDisabled = computed(() => {
+      const v = viewMonth();
+      return !!max() && toISO(new Date(v.getFullYear(), v.getMonth() + 1, 1)) > max();
+    });
 
     const outOfRange = (iso) => !!(min() && iso < min()) || !!(max() && iso > max());
+    const clamp = (iso) => (min() && iso < min() ? min() : max() && iso > max() ? max() : iso);
 
     const commit = (iso, { close = true } = {}) => {
       if (iso !== value()) {
@@ -539,6 +788,7 @@ define('ui-date-picker', {
       if (!iso || outOfRange(iso) || iso === lastPicked) return;
       lastPicked = iso;
       setTimeout(() => { lastPicked = null; }, 0);
+      focusIso.set(iso);
       if (range()) {
         const anchor = rangeAnchor();
         if (!anchor || iso === anchor) {
@@ -563,55 +813,125 @@ define('ui-date-picker', {
 
     const openPanel = () => {
       if (disabled() || open()) return;
-      const d = parseISO(range() ? start() : value()) || new Date();
+      const sel = range() ? start() : value();
+      const d = parseISO(sel) || new Date();
       viewMonth.set(startOfMonth(d));
       draft.set(value());
       draftStart.set(start());
       draftEnd.set(end());
       rangeAnchor.set(range() && start() && !end() ? start() : '');
+      const fi = clamp(parseISO(sel) ? sel : todayISO());
+      focusIso.set(fi);
+      if (fi.slice(0, 7) !== toISO(d).slice(0, 7)) viewMonth.set(startOfMonth(parseISO(fi)));
+      rtl.set(isRtl(host));
       open.set(true);
     };
-    const closePanel = () => open.set(false);
+    const closePanel = () => {
+      if (!open.peek()) return;
+      // Focus inside the calendar goes back to the field it came from.
+      const active = host.shadowRoot?.activeElement;
+      const inPanel = !!active && active !== inputEl && !fieldEl?.contains(active);
+      open.set(false);
+      if (inPanel) inputEl?.focus({ preventScroll: true });
+    };
     const toggle = (e) => {
       e?.stopPropagation();
       open() ? closePanel() : openPanel();
     };
 
+    const dayButtonFor = (iso) => host.shadowRoot?.querySelector(`.day[data-iso="${iso}"]`);
+    const focusDay = () => dayButtonFor(focusIso.peek())?.focus({ preventScroll: true });
+    // After the panel is shown (it enters the top layer on a microtask).
+    const focusDayWhenShown = () => queueMicrotask(() => queueMicrotask(() => { if (open.peek()) focusDay(); }));
+    const moveFocus = (iso) => {
+      const next = clamp(iso);
+      focusIso.set(next);
+      const d = parseISO(next);
+      const v = viewMonth();
+      if (d.getFullYear() !== v.getFullYear() || d.getMonth() !== v.getMonth()) viewMonth.set(startOfMonth(d));
+      focusDay();
+    };
+
     const shiftMonth = (delta) => {
       const v = viewMonth();
       viewMonth.set(new Date(v.getFullYear(), v.getMonth() + delta, 1));
+      focusIso.set(clamp(addMonths(focusIso(), delta)));
+    };
+
+    const onGridKey = (e) => {
+      const cur = focusIso();
+      const d = parseISO(cur);
+      if (!d) return;
+      const back = isRtl(host) ? 1 : -1;
+      const intoWeek = (d.getDay() - ws() + 7) % 7;
+      let next;
+      switch (e.key) {
+        case 'ArrowLeft': next = addDays(cur, back); break;
+        case 'ArrowRight': next = addDays(cur, -back); break;
+        case 'ArrowUp': next = addDays(cur, -7); break;
+        case 'ArrowDown': next = addDays(cur, 7); break;
+        case 'Home': next = addDays(cur, -intoWeek); break;
+        case 'End': next = addDays(cur, 6 - intoWeek); break;
+        case 'PageUp': next = addMonths(cur, e.shiftKey ? -12 : -1); break;
+        case 'PageDown': next = addMonths(cur, e.shiftKey ? 12 : 1); break;
+        default: return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      moveFocus(next);
     };
 
     const onInput = (e) => {
       text.set(e.target.value);
       host.emit('input', { value: e.target.value });
     };
+    const restoreText = () => text.set(range()
+      ? (formatRange(start(), end(), locale()) || value())
+      : (formatDate(value(), locale()) || value()));
+    // Commit what was typed; false when it cannot be read.
+    const commitTyped = (close) => {
+      if (range()) {
+        const r = parseDateRange(text(), locale());
+        if (!r || (r.start && (outOfRange(r.start) || outOfRange(r.end)))) return false;
+        if (r.start !== start() || r.end !== end()) commitRange(r.start, r.end, { close });
+        else restoreText();
+        if (close) closePanel();
+        return true;
+      }
+      const parsed = parseDate(text(), locale());
+      if (parsed === null || (parsed && outOfRange(parsed))) return false;
+      if (parsed !== value()) commit(parsed, { close });
+      else restoreText();
+      if (close) closePanel();
+      return true;
+    };
     const onBlur = () => {
       focused.set(false);
-      if (range()) {
-        text.set(formatRange(start(), end(), locale()) || value());
-        return;
-      }
-      const parsed = parseTyped(text());
-      if (parsed === null) {
-        text.set(formatDate(value(), locale()) || value());
-        return;
-      }
-      if (parsed !== value() && !outOfRange(parsed)) commit(parsed, { close: false });
-      else text.set(formatDate(value(), locale()) || value());
+      if (!commitTyped(false)) restoreText();
     };
     const onKeydown = (e) => {
-      if (e.key === 'ArrowDown' && e.altKey) { e.preventDefault(); openPanel(); }
-      else if (e.key === 'F4') { e.preventDefault(); toggle(); }
-      else if (e.key === 'Enter') {
+      if (e.key === 'ArrowDown' && e.altKey) {
         e.preventDefault();
-        const parsed = parseTyped(text());
-        if (parsed !== null && !outOfRange(parsed)) commit(parsed);
+        openPanel();
+        focusDayWhenShown();
+      } else if (e.key === 'ArrowDown' && open()) {
+        e.preventDefault();
+        focusDay();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        if (open()) closePanel();
+        else { openPanel(); focusDayWhenShown(); }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        commitTyped(true);
       } else if (e.key === 'Escape' && open()) {
         e.preventDefault();
         closePanel();
       }
     };
+
+    host.showPicker = () => openPanel();
+    host.focus = (opts) => inputEl?.focus(opts);
 
     effect(() => {
       if (!open()) return;
@@ -644,7 +964,8 @@ define('ui-date-picker', {
     effect(() => {
       if (!open() && stopAuto) { stopAuto(); stopAuto = null; }
     });
-    onCleanup(() => { stopAuto?.(); releaseTrap?.(); unlock?.(); });
+    let stopFit = null;
+    onCleanup(() => { stopAuto?.(); releaseTrap?.(); unlock?.(); stopFit?.(); labelObserver?.disconnect(); });
 
     const dayClassFrom = (cell) => [
       'day',
@@ -659,11 +980,13 @@ define('ui-date-picker', {
       <button type="button" part="day" role="gridcell"
               class=${dayClassFrom(cell)}
               data-iso=${cell.iso}
+              tabindex=${cell.iso === focusIso.peek() ? '0' : '-1'}
+              aria-label=${fullDate(cell.iso, locale.peek())}
               aria-selected=${cell.selected ? 'true' : 'false'}
               ?disabled=${cell.disabled}
               @click=${() => pick(cell.iso)}>
         <span class="layer" aria-hidden="true"></span>
-        <span class="text">${cell.day}</span>
+        <span class="text" aria-hidden="true">${cell.day}</span>
       </button>`;
     const calGrid = () => {
       const all = cells();
@@ -672,23 +995,28 @@ define('ui-date-picker', {
         rows.push(html`<div class="cal-row" role="row">${all.slice(r, r + 7).map(dayButton)}</div>`);
       }
       return html`
-        <div class="cal" role="grid" aria-label=${() => title()}>
+        <div class="cal" role="grid" aria-label=${() => title()} @keydown=${onGridKey}>
           <div class="weekdays" role="row">${() => heads().map((w) => html`<span class="weekday" role="columnheader">${w}</span>`)}</div>
           <div class="days">${rows}</div>
         </div>`;
     };
 
     // Presence mounts the grid in a nested owner. A setup-level paint keeps
-    // selected / in-range classes in sync even if a row binding does not.
+    // selected / in-range classes and the tab stop in sync even if a row
+    // binding does not.
     effect(() => {
       const a = range() ? liveStart() : '';
       const b = range() ? liveEnd() : '';
       const sel = selected();
       const rng = range();
+      const fi = focusIso();
+      cells();
       if (!open()) return;
       const paint = () => {
         const root = host.shadowRoot;
         if (!root) return;
+        let stop = null;
+        let fallback = null;
         for (const btn of root.querySelectorAll('.day')) {
           const iso = btn.getAttribute('data-iso');
           if (!iso) continue;
@@ -700,7 +1028,12 @@ define('ui-date-picker', {
           btn.classList.toggle('range-start', isStart);
           btn.classList.toggle('range-end', isEnd);
           btn.setAttribute('aria-selected', isSel ? 'true' : 'false');
+          btn.tabIndex = -1;
+          if (iso === fi && !btn.disabled) stop = btn;
+          if (!fallback && !btn.disabled && !btn.classList.contains('outside')) fallback = btn;
         }
+        const tabStop = stop || fallback;
+        if (tabStop) tabStop.tabIndex = 0;
       };
       paint();
       queueMicrotask(paint);
@@ -708,19 +1041,35 @@ define('ui-date-picker', {
 
     const panelRef = (el) => {
       stopAuto?.();
-      if (presentation() !== 'modal') {
+      if (presentation() === 'modal') return;
+      stopAuto = autoUpdate(el, fieldEl, { placement: 'bottom-start', offset: 4 });
+      // Into the top layer once it is in the document: no ancestor's
+      // overflow, transform or stacking context can clip or cover it.
+      queueMicrotask(() => {
+        if (!el.isConnected || !open.peek()) return;
+        try {
+          el.showPopover?.();
+        } catch {
+          el.removeAttribute('popover');
+        }
+        stopAuto?.();
         stopAuto = autoUpdate(el, fieldEl, { placement: 'bottom-start', offset: 4 });
-      }
+      });
     };
 
+    const monthNav = () => html`
+      <div class="cal-header">
+        <span class="month">${title}</span>
+        <ui-icon-button icon=${() => (rtl() ? 'chevron-right' : 'chevron-left')} label=${() => S().previousMonth}
+                        ?disabled=${prevDisabled} @click=${() => shiftMonth(-1)}></ui-icon-button>
+        <ui-icon-button icon=${() => (rtl() ? 'chevron-left' : 'chevron-right')} label=${() => S().nextMonth}
+                        ?disabled=${nextDisabled} @click=${() => shiftMonth(1)}></ui-icon-button>
+      </div>`;
+
     const dockedView = () => html`
-      <div class="panel" part="panel" role="dialog" aria-label=${() => label() || 'Choose date'}
+      <div class="panel" part="panel" popover="manual" role="dialog" aria-label=${() => label() || hostLabel() || S().chooseDate}
            ref=${panelRef}>
-        <div class="cal-header">
-          <span class="month">${title}</span>
-          <ui-icon-button icon="chevron-left" label="Previous month" @click=${() => shiftMonth(-1)}></ui-icon-button>
-          <ui-icon-button icon="chevron-right" label="Next month" @click=${() => shiftMonth(1)}></ui-icon-button>
-        </div>
+        ${monthNav()}
         ${calGrid}
       </div>`;
 
@@ -730,6 +1079,8 @@ define('ui-date-picker', {
     };
 
     const modalOverlayRef = (el) => {
+      stopFit?.();
+      stopFit = fitToViewport(el, host);
       queueMicrotask(() => {
         try {
           if (el.isConnected) el.showPopover?.();
@@ -741,19 +1092,17 @@ define('ui-date-picker', {
       <div class="overlay" popover="manual" ref=${modalOverlayRef}>
         <div class="scrim" aria-hidden="true" @click=${closePanel}></div>
         <div class="modal-surface" part="panel" role="dialog" aria-modal="true"
-             aria-label=${() => label() || 'Choose date'}
+             aria-label=${() => label() || hostLabel() || S().chooseDate}
              ref=${modalSurfaceRef}>
-          <div class="headline">${() => (range() ? 'Select dates' : 'Select date')}</div>
-          <div class="picked">${pickedLabel}</div>
-          <div class="cal-header">
-            <span class="month">${title}</span>
-            <ui-icon-button icon="chevron-left" label="Previous month" @click=${() => shiftMonth(-1)}></ui-icon-button>
-            <ui-icon-button icon="chevron-right" label="Next month" @click=${() => shiftMonth(1)}></ui-icon-button>
+          <div class="modal-body">
+            <div class="headline">${() => (range() ? S().selectDates : S().selectDate)}</div>
+            <div class="picked">${pickedLabel}</div>
+            ${monthNav()}
+            ${calGrid}
           </div>
-          ${calGrid}
           <div class="actions">
-            <ui-button variant="text" @click=${closePanel}>Cancel</ui-button>
-            <ui-button variant="text" @click=${() => range() ? commitRange(draftStart(), draftEnd()) : commit(draft())}>OK</ui-button>
+            <ui-button variant="text" @click=${closePanel}>${() => S().cancel}</ui-button>
+            <ui-button variant="text" @click=${() => range() ? commitRange(draftStart(), draftEnd()) : commit(draft())}>${() => S().ok}</ui-button>
           </div>
         </div>
       </div>`;
@@ -765,17 +1114,17 @@ define('ui-date-picker', {
             ? html`<fieldset aria-hidden="true"><legend><span>${label}${() => (required() ? ' *' : '')}</span></legend></fieldset>`
             : null)}
           ${() => (label() ? html`<span class="label" part="label" id="field-label">${label}${() => (required() ? ' *' : '')}</span>` : null)}
-          <input part="input" .value=${text}
+          <input part="input" role="combobox" .value=${text} ref=${(el) => (inputEl = el)}
                  placeholder=${() => placeholder() || null}
                  ?disabled=${disabled} ?required=${required}
                  aria-labelledby=${() => (label() ? 'field-label' : null)}
-                 aria-label=${() => (label() ? null : (placeholder() || 'Date'))}
+                 aria-label=${() => (label() ? null : (hostLabel() || placeholder() || S().date))}
                  aria-haspopup="dialog" aria-expanded=${() => String(open())}
                  autocomplete="off"
                  @input=${onInput} @focus=${() => focused.set(true)} @blur=${onBlur}
                  @keydown=${onKeydown}>
-          <ui-icon-button icon="calendar" label=${() => (open() ? 'Close calendar' : 'Open calendar')}
-                          @click=${toggle}></ui-icon-button>
+          <ui-icon-button icon="calendar" label=${() => (open() ? S().closeCalendar : S().openCalendar)}
+                          ?disabled=${disabled} @click=${toggle}></ui-icon-button>
         </div>
         ${presence(() => open() && presentation() !== 'modal', dockedView, {
           enter: fx.scaleIn,
@@ -791,7 +1140,11 @@ define('ui-date-picker', {
           enterDuration: 'medium2',
           exitDuration: 'short4',
           onEntered: () => host.emit('open', null, popupEvent),
-          onExited: () => host.emit('close', null, popupEvent),
+          onExited: () => {
+            stopFit?.();
+            stopFit = null;
+            host.emit('close', null, popupEvent);
+          },
         })}
       </div>`;
   },

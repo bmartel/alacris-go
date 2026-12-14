@@ -3,10 +3,14 @@ package ui_test
 import (
 	"bytes"
 	"context"
+	"io/fs"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/a-h/templ"
+	"github.com/bmartel/alacris-go"
 	"github.com/bmartel/alacris-go/ui"
 )
 
@@ -21,12 +25,23 @@ func TestButtonRenders(t *testing.T) {
 
 func TestPendingListsEveryTag(t *testing.T) {
 	p := ui.Pending()
-	if len(p.Tags) != 69 {
-		t.Errorf("Pending has %d tags, want 69", len(p.Tags))
+	files, err := fs.Glob(alacris.Assets(), "ui/components/ui-*.js")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("listing vendored components: %v", err)
+	}
+	var want []string
+	for _, file := range files {
+		want = append(want, strings.TrimSuffix(path.Base(file), ".js"))
+	}
+	slices.Sort(want)
+	if !slices.Equal(p.Tags, want) {
+		t.Errorf("Pending tags = %v, want %v", p.Tags, want)
 	}
 	got := render(t, p)
-	if !strings.Contains(got, "ui-button:not(:defined)") {
-		t.Errorf("pending stylesheet missing ui-button: %s", got)
+	for _, tag := range want {
+		if !strings.Contains(got, tag+":not(:defined)") {
+			t.Errorf("pending stylesheet missing %s", tag)
+		}
 	}
 }
 

@@ -114,7 +114,8 @@ type SliderProps struct {
 //
 // The active track portion is painted with `--ui-slider-fill` (or start/end
 // when `range`) bound from the template into a gradient; the thumb's
-// hover/focus halo is a box-shadow state layer.
+// hover/focus halo is a box-shadow state layer. In RTL the native range runs
+// right to left, so the gradient and the value bubble follow it.
 func Slider(p SliderProps) *alacris.Element {
 	e := alacris.E(SliderTag)
 	if p.Value != 0 {

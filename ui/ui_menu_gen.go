@@ -80,8 +80,9 @@ type MenuProps struct {
 // <ui-menu-item value="delete" icon="delete" danger>Delete</ui-menu-item>
 // </ui-menu>
 //
-// The "anchor" slot renders inline; clicking it toggles the menu. The panel is
-// position:fixed, anchored to the slotted trigger, flips when it would
+// The "anchor" slot renders inline; clicking it toggles the menu (an anchor
+// wrapped in <ui-tooltip> works too: the popup state goes on the control).
+// The panel is position:fixed, anchored to the slotted trigger, flips when it would
 // overflow, and stays glued through scroll/resize. While open, focus moves to
 // the first item and arrows rove vertically; Escape closes and refocuses the
 // anchor, Tab and outside pointerdown close. Selecting an item emits `select`

@@ -2,11 +2,12 @@
 // <ui-toggle-group> (the group draws the outlined container and dividers;
 // standalone the segment is a flat pill).
 //
-// Selecting animates a leading check icon in smoothly via width and scale transitions,
-// adhering to Material Design 3. When an icon is already present, selecting smoothly
-// crossfades and morphs between the custom icon and the checkmark in both directions.
-// The button does not own its selection: it emits `ui-toggle` and the group
-// (or any parent) sets `selected` back down.
+// Selecting reveals a leading check icon inside a reserved slot and glides the
+// label on the compositor, so toggling never changes the segment's width or
+// pushes neighbouring segments or controls sideways. When a custom icon is
+// present, selecting crossfades and morphs between the icon and the checkmark
+// in place. The button does not own its selection: it emits `ui-toggle` and
+// the group (or any parent) sets `selected` back down.
 //
 // @prop  {string}  value=''       — REQUIRED identity within the group
 // @prop  {boolean} selected=false — set by the owning group
@@ -35,7 +36,8 @@ const t = vars('ui-toggle-button', {
 });
 
 const styles = css`
-  :host { display: inline-flex; vertical-align: middle; flex: 1; }
+  :host { display: inline-flex; vertical-align: middle; flex: 1; --_dir: 1; }
+  :host(:dir(rtl)) { --_dir: -1; }
   .control {
     position: relative;
     isolation: isolate;
@@ -58,23 +60,22 @@ const styles = css`
                 color ${sys.duration.short4} ${sys.easing.standard};
     --ui-icon-size: 1.125rem;
   }
+  /* Reserve the check slot at all times so toggling never resizes the segment
+     or shifts sibling segments and adjacent controls. */
   .lead {
     position: relative;
     display: inline-grid;
     place-items: center;
-    inline-size: 0;
+    inline-size: 1.125rem;
     min-inline-size: 0;
     block-size: 1.125rem;
+    margin-inline-end: ${sys.space(2)};
     overflow: hidden;
     opacity: 0;
     pointer-events: none;
-    transition: inline-size ${sys.duration.short4} ${sys.easing.emphasized},
-                margin-inline-end ${sys.duration.short4} ${sys.easing.emphasized},
-                opacity ${sys.duration.short2} ${sys.easing.standard};
+    transition: opacity ${sys.duration.short2} ${sys.easing.standard};
   }
   .lead.on {
-    inline-size: 1.125rem;
-    margin-inline-end: ${sys.space(2)};
     opacity: 1;
     pointer-events: auto;
   }
@@ -83,9 +84,25 @@ const styles = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: opacity ${sys.duration.short3} ${sys.easing.standard},
-                scale ${sys.duration.short3} ${sys.easing.emphasized},
-                transform ${sys.duration.short3} ${sys.easing.emphasized};
+    transition: opacity ${sys.duration.short3} ${sys.easing.standard};
+  }
+  .label {
+    display: inline-flex;
+    align-items: center;
+  }
+  /* While idle without a custom icon, optically centre the label across the
+     reserved check slot using a compositor-only translate. */
+  .lead:not(.on) + .label {
+    translate: calc(var(--_dir, 1) * (1.125rem + ${sys.space(2)}) / -2) 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .lead ui-icon {
+      transition: opacity ${sys.duration.short3} ${sys.easing.standard},
+                  scale ${sys.duration.short3} ${sys.easing.emphasized};
+    }
+    .label {
+      transition: translate ${sys.duration.short4} ${sys.easing.emphasized};
+    }
   }
   .lead .check-glyph {
     opacity: 0;
@@ -161,7 +178,7 @@ define('ui-toggle-button', {
                            name=${icon}></ui-icon>`
             : null)}
         </span>
-        <slot></slot>
+        <span class="label"><slot></slot></span>
       </button>`;
   },
 });
