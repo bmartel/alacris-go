@@ -151,10 +151,20 @@ func main() {
 		}
 	}
 
-	if !*check {
-		if err := pruneStale(*dir, uiFiles); err != nil {
+	stale, err := staleUI(*dir, uiFiles)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, name := range stale {
+		changed++
+		if *check {
+			fmt.Printf("  EXTRA    %s\n", name)
+			continue
+		}
+		if err := os.Remove(filepath.Join(*dir, name)); err != nil {
 			log.Fatal(err)
 		}
+		fmt.Printf("  removed  %s\n", name)
 	}
 
 	if *check && changed > 0 {
@@ -213,34 +223,30 @@ func uiPick(p string) (string, bool) {
 	return path.Join("ui", rel), true
 }
 
-func pruneStale(assetsDir string, uiFiles map[string][]byte) error {
+func staleUI(assetsDir string, uiFiles map[string][]byte) ([]string, error) {
 	uiDir := filepath.Join(assetsDir, "ui")
-	keep := map[string]bool{}
-	for name := range uiFiles {
-		if rest, ok := strings.CutPrefix(name, "ui/"); ok {
-			keep[filepath.FromSlash(rest)] = true
-		}
-	}
 	if _, err := os.Stat(uiDir); os.IsNotExist(err) {
-		return nil
+		return nil, nil
 	}
-	return filepath.WalkDir(uiDir, func(p string, d os.DirEntry, err error) error {
+	var stale []string
+	err := filepath.WalkDir(uiDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(uiDir, p)
+		rel, err := filepath.Rel(assetsDir, p)
 		if err != nil {
 			return err
 		}
-		if keep[rel] {
-			return nil
+		name := filepath.ToSlash(rel)
+		if _, ok := uiFiles[name]; !ok {
+			stale = append(stale, name)
 		}
-		fmt.Printf("  removed  %s\n", filepath.ToSlash(filepath.Join("ui", rel)))
-		return os.Remove(p)
+		return nil
 	})
+	return stale, err
 }
 
 // rewritePins updates the places that pin the vendored bytes, so a bump is
@@ -320,6 +326,9 @@ func verifyDist(raw []byte, integrity, shasum string) error {
 		}
 		return nil
 	}
+	if integrity != "" {
+		return fmt.Errorf("unsupported dist.integrity, expected sha512")
+	}
 	if shasum != "" {
 		sum := sha1.Sum(raw)
 		if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, shasum) {
@@ -396,7 +405,7 @@ func fetch(pkg, version string, pick func(string) (string, bool), required []str
 	// closes the gap the version pin cannot: a bad fetch would otherwise be
 	// vendored, printed, and then blessed when its hashes are copied into
 	// assets_test.go.
-	raw, err := io.ReadAll(io.LimitReader(tarResp.Body, 64<<20))
+	raw, err := readBounded(tarResp.Body, 64<<20)
 	if err != nil {
 		return nil, "", fmt.Errorf("reading tarball: %w", err)
 	}
@@ -427,7 +436,13 @@ func fetch(pkg, version string, pick func(string) (string, bool), required []str
 		if !ok {
 			continue
 		}
-		body, err := io.ReadAll(io.LimitReader(tr, 4<<20))
+		if !filepath.IsLocal(name) || strings.Contains(name, `\`) {
+			return nil, "", fmt.Errorf("invalid asset name %q", name)
+		}
+		if _, exists := out[name]; exists {
+			return nil, "", fmt.Errorf("duplicate asset %q", name)
+		}
+		body, err := readBounded(tr, 4<<20)
 		if err != nil {
 			return nil, "", fmt.Errorf("reading %s: %w", hdr.Name, err)
 		}
@@ -445,4 +460,16 @@ func fetch(pkg, version string, pick func(string) (string, bool), required []str
 		return nil, "", fmt.Errorf("%s@%s is missing %s", pkg, version, strings.Join(missing, ", "))
 	}
 	return out, resolved, nil
+}
+
+// A size limit must never turn a partial file into a new pinned asset.
+func readBounded(r io.Reader, limit int64) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("exceeds %d byte limit", limit)
+	}
+	return body, nil
 }
