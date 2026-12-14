@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Releases are cut
 automatically by [semantic-release](https://semantic-release.gitbook.io/) from
 [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.23.0](https://github.com/bmartel/alacris-go/compare/v0.22.0...v0.23.0) (2026-12-14)
+
+### Features
+
+* ship @alacris/core 0.12.0 and @alacris/ui 0.14.1 with typed chat and chip fields ([b0854d8](https://github.com/bmartel/alacris-go/commit/b0854d8b152e79f0a6173ad8bbf9625a4521519b))
+
+### Bug Fixes
+
+* **vendor:** reject incomplete assets and report stale UI files ([ec7d0c1](https://github.com/bmartel/alacris-go/commit/ec7d0c1fbc722369833407c55f52f41033938950))
+
 ## [0.22.0](https://github.com/bmartel/alacris-go/compare/v0.21.0...v0.22.0) (2026-09-02)
 
 ### Features
