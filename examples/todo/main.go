@@ -40,7 +40,7 @@ import (
 // dragging its dependencies into this one.
 //
 //go:generate go run github.com/bmartel/alacris-go/cmd/alacris-go generate ./web -o ./ui -strip ala-
-//go:generate go run github.com/a-h/templ/cmd/templ@v0.3.1020 generate
+//go:generate go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate
 
 //go:embed web
 var webFS embed.FS

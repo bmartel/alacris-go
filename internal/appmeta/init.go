@@ -118,7 +118,7 @@ const goMod = `module {{.Module}}
 
 go 1.26.5
 
-require github.com/a-h/templ v0.3.1020
+require github.com/a-h/templ v0.3.1118
 {{- if .AlacrisVersion }}
 
 require (
@@ -141,7 +141,7 @@ import (
 )
 
 //go:generate go run github.com/bmartel/alacris-go/cmd/alacris-go generate ./web -o ./internal/components
-//go:generate go run github.com/a-h/templ/cmd/templ@v0.3.1020 generate
+//go:generate go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate
 
 func main() {
 	mux := http.NewServeMux()
